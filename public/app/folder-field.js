@@ -1,5 +1,5 @@
-import { parentDirectory } from "../ui-model.js?v=1.4.62";
-import { attachPathCompletion, browseUrl, createFolderTree } from "./folder-tree.js?v=1.4.62";
+import { parentDirectory } from "../ui-model.js?v=1.4.63";
+import { attachPathCompletion, browseUrl, createFolderTree } from "./folder-tree.js?v=1.4.63";
 
 const IDLE_POLL_MS = 50;
 

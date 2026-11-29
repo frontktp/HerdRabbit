@@ -15,9 +15,9 @@ import {
   readAiAccountsTab,
   sortAiAccounts,
   writeAiAccountsTab,
-} from "../ui-model.js?v=1.4.62";
-import { array, createElement } from "./dom.js?v=1.4.62";
-import { createTabStrip } from "./tab-strip.js?v=1.4.62";
+} from "../ui-model.js?v=1.4.63";
+import { array, createElement } from "./dom.js?v=1.4.63";
+import { createTabStrip } from "./tab-strip.js?v=1.4.63";
 
 // What the sign-in wait says beyond "waiting", for a CLI that needs more.
 const AI_LOGIN_HINTS = Object.freeze({
