@@ -621,6 +621,9 @@ select:disabled {
 
 .ui-tab-strip-arrow {
   position: absolute;
+  /* The scroller's fade mask makes it a stacking context painted after the ‹
+     button, so without this it covers that button and a click hits a tab. */
+  z-index: var(--layer-raised);
   top: 0;
   bottom: 1px;
   display: grid;
