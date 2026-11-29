@@ -81,6 +81,17 @@ const outputOf = (data) => `CASE ${data} ->> '$.state.status' WHEN 'completed' T
 // $textChars, anything else its type and mime only.
 const TOOL_BRIEF = "json_remove(p.data, '$.state.output', '$.state.metadata', '$.state.attachments', '$.state.error', '$.state.raw')";
 const PART_BRIEF = `CASE p.data ->> '$.type' WHEN 'tool' THEN CASE WHEN octet_length(${TOOL_BRIEF}) <= $large THEN ${TOOL_BRIEF} ELSE json_remove(${TOOL_BRIEF}, '$.state.input') END WHEN 'text' THEN json_set(json_remove(p.data, '$.metadata'), '$.text', substr(p.data ->> '$.text', 1, $textChars)) WHEN 'reasoning' THEN json_set(json_remove(p.data, '$.metadata'), '$.text', substr(p.data ->> '$.text', 1, $textChars)) ELSE json_object('type', p.data ->> '$.type', 'mime', p.data ->> '$.mime') END`;
+// What a V2 tool call (an item of a message's content, or a session_part
+// row's `data`) answered, as text: its error once failed, its output so far
+// while running, else its content's words (v2ToolOutputOf's reading).
+const outputOfV2 = (data) => `CASE ${data} ->> '$.state.status' WHEN 'error' THEN COALESCE(CASE WHEN json_type(${data}, '$.state.error.message') = 'text' THEN ${data} ->> '$.state.error.message' END, CASE WHEN json_type(${data}, '$.state.error') = 'text' THEN ${data} ->> '$.state.error' END) ELSE CASE WHEN json_type(${data}, '$.state.content') = 'array' THEN (SELECT GROUP_CONCAT(json_extract(c.value, '$.text'), CHAR(10)) FROM json_each(${data}, '$.state.content') AS c WHERE json_type(c.value) = 'object' AND json_extract(c.value, '$.type') = 'text') WHEN json_type(${data}, '$.state.metadata.output') = 'text' THEN ${data} ->> '$.state.metadata.output' END END`;
+// A large session_part row as a page reads it, the way PART_BRIEF reduces
+// a V1 part: a tool call without its output (and without its input, when
+// that alone is too large), text cut at $textChars, anything else its type.
+const TOOL_BRIEF_V2 = "json_remove(p.data, '$.state.content', '$.state.metadata', '$.state.attachments', '$.state.error', '$.state.raw')";
+const PART_BRIEF_V2 = `CASE p.data ->> '$.type' WHEN 'tool' THEN CASE WHEN octet_length(${TOOL_BRIEF_V2}) <= $large THEN ${TOOL_BRIEF_V2} ELSE json_remove(${TOOL_BRIEF_V2}, '$.state.input') END WHEN 'text' THEN json_set(json_remove(p.data, '$.metadata'), '$.text', substr(p.data ->> '$.text', 1, $textChars)) WHEN 'reasoning' THEN json_set(json_remove(p.data, '$.metadata'), '$.text', substr(p.data ->> '$.text', 1, $textChars)) ELSE json_object('type', p.data ->> '$.type') END`;
+// The session_part rows of a page's messages (by seq).
+const PAGE_PARTS_V2 = "session_id = $session AND message_id IN (SELECT id FROM session_message WHERE session_id = $session AND seq >= $fromSeq AND seq < $toSeq)";
 // A large message as a page reads it: the fields parseOpencodeTurns and opencodeMetadata read.
 const MESSAGE_BRIEF = "json_object('role', data ->> '$.role', 'time', data -> '$.time', 'summary', CASE WHEN json_type(data, '$.summary') = 'true' THEN json('true') END, 'modelID', data ->> '$.modelID', 'variant', data ->> '$.variant', 'tokens', data -> '$.tokens', 'error', data -> '$.error')";
 
@@ -118,9 +129,9 @@ export const STATEMENTS = Object.freeze({
   // one tool call's output: at most $max characters of it, and its whole length
   toolPart: `SELECT kind, substr(output, 1, $max) AS output, length(output) AS size FROM (SELECT data ->> '$.type' AS kind, ${outputOf("data")} AS output FROM part WHERE id = $id AND session_id = $session)`,
   // ---------------------------------------------------------------------------
-  // The tables OpenCode 2 writes instead (session_v2, session_message; its
-  // tool outputs sit in the message's content, not in part rows). They are
-  // read only for a session the old tables do not hold.
+  // The tables OpenCode 2 writes instead (session_v2, session_message; up to
+  // 2.3 its tool outputs sit in the message's content, from 2.4 in
+  // session_part, below). They are read only for a session the old tables do not hold.
   sessionV2: "SELECT id, parent_id, fork_session_id, directory, revert, time_updated, version FROM session_v2 WHERE id = ?",
   sessionV2Version: "SELECT version FROM session_v2 WHERE id = ?",
   newestInDirectoryV2: "SELECT id FROM session_v2 WHERE directory = ? AND parent_id IS NULL AND time_archived IS NULL ORDER BY time_updated DESC, id DESC LIMIT 1",
@@ -147,6 +158,19 @@ export const STATEMENTS = Object.freeze({
   // is there a message before $seq in the session: the page's cursor is null
   // when the page reaches the first message
   v2FirstBefore: "SELECT 1 AS one FROM session_message WHERE session_id = $session AND seq < $seq LIMIT 1",
+  // ---------------------------------------------------------------------------
+  // OpenCode 2.4 keeps an assistant message's content in session_part rows
+  // (one per item, in `ordinal` order), the message's own content left empty.
+  partsChangedV2: "SELECT MAX(time_updated) AS updated, COUNT(*) AS parts FROM session_part WHERE session_id = ?",
+  // what a page's part rows cost to read (a large row at $large), and how many there are: lengths only
+  pagePartBytesV2: `SELECT COALESCE(SUM(MIN(octet_length(data), $large)), 0) AS bytes, COUNT(*) AS parts FROM session_part WHERE ${PAGE_PARTS_V2}`,
+  // all part rows of a page's messages in one read, newest first, while their cost stays within $budget and
+  // their number within $rows; a large one reduced, with its output's length and first $preview characters
+  partsV2: `SELECT p.message_id AS message_id, p.ordinal AS ordinal, CASE WHEN octet_length(p.data) <= $large THEN p.data ELSE ${PART_BRIEF_V2} END AS data, octet_length(p.data) > $large AS reduced, CASE WHEN octet_length(p.data) > $large THEN length(${outputOfV2("p.data")}) END AS output_size, CASE WHEN octet_length(p.data) > $large THEN substr(${outputOfV2("p.data")}, 1, $preview) END AS output_preview FROM (SELECT message_id, ordinal, SUM(MIN(octet_length(data), $large)) OVER (ORDER BY message_id DESC, ordinal DESC ROWS UNBOUNDED PRECEDING) AS running FROM session_part WHERE ${PAGE_PARTS_V2}) AS chosen JOIN session_part AS p ON p.message_id = chosen.message_id AND p.ordinal = chosen.ordinal WHERE chosen.running <= $budget ORDER BY chosen.running LIMIT $rows`,
+  // one tool call's output from its part row: $id the message, $tool the call's own id
+  toolPartRowV2: `SELECT substr(output, 1, $max) AS output, length(output) AS size FROM (SELECT ${outputOfV2("data")} AS output FROM session_part WHERE session_id = $session AND message_id = $id AND type = 'tool' AND COALESCE(call_id, data ->> '$.id') = $tool LIMIT 1)`,
+  // the newest question call still running, as pendingQuestion picks it: its input when at most $large bytes
+  pendingQuestionPartV2: "SELECT CASE WHEN octet_length(data ->> '$.state.input') <= $large THEN data ->> '$.state.input' END AS input FROM session_part WHERE session_id = $session AND type = 'tool' AND data ->> '$.name' = 'question' AND data ->> '$.state.status' = 'running' ORDER BY time_created DESC, message_id DESC, ordinal DESC LIMIT 1",
 });
 
 // The tables (and columns) the statements read; a database without one of
@@ -163,6 +187,10 @@ const TABLES = Object.freeze({
 const TABLES_V2 = Object.freeze({
   session_v2: ["id", "parent_id", "fork_session_id", "directory", "revert", "time_updated", "version"],
   session_message: ["id", "session_id", "type", "seq", "time_created", "time_updated", "data"],
+});
+// Read when there: OpenCode 2.4's part rows (an assistant message's content).
+const TABLES_V2_PARTS = Object.freeze({
+  session_part: ["message_id", "session_id", "ordinal", "type", "call_id", "time_created", "time_updated", "data"],
 });
 // Read when there: an older database has no event log or archive.
 const OPTIONAL = Object.freeze({ event_sequence: ["aggregate_id", "seq"], session: ["time_archived"] });
@@ -417,9 +445,16 @@ function v2ToolPart(key, item, info) {
     ...toolInputFields(patch ?? JSON.stringify(normal, null, 2)),
     output: "",
   };
-  const large = record(info).large === true;
+  // a reduced part row: its output's length and first words came beside it
+  const brief = item.brief ? record(item.brief) : null;
+  const large = record(info).large === true || brief !== null;
   const output = v2ToolOutputOf(state);
-  if (large) {
+  if (brief !== null) {
+    part.output_large = true;
+    const preview = string(brief.output_preview);
+    if (preview) setToolOutput(part, preview.slice(0, TOOL_OUTPUT_PREVIEW_CHARS));
+    if (Number.isFinite(Number(brief.output_size))) part.output_size = Number(brief.output_size);
+  } else if (large) {
     // the reduced row's tool: its output was cut, fetched by id at most
     // TOOL_OUTPUT_MAX_CHARS of it
     part.output_large = true;
@@ -495,10 +530,12 @@ export function parseV2Turns(rows) {
     const content = Array.isArray(info.content) ? info.content : [];
     for (const item of content) {
       const part = record(item);
+      // the whole row reduced, or this item's own part row cut at LARGE_TEXT_CHARS
+      const reduced = infoLarge(row) || (part.brief !== undefined && string(part.text).length >= LARGE_TEXT_CHARS);
       if (part.type === "text" && !part.synthetic && !part.ignored && string(part.text).trim()) {
-        turn.parts.push({ kind: "text", text: cut(string(part.text), infoLarge(row)), ...(infoLarge(row) ? { text_truncated: true } : {}) });
+        turn.parts.push({ kind: "text", text: cut(string(part.text), reduced), ...(reduced ? { text_truncated: true } : {}) });
       } else if (part.type === "reasoning" && string(part.text).trim()) {
-        turn.parts.push({ kind: "thinking", text: cut(string(part.text), infoLarge(row)), ...(infoLarge(row) ? { text_truncated: true } : {}) });
+        turn.parts.push({ kind: "thinking", text: cut(string(part.text), reduced), ...(reduced ? { text_truncated: true } : {}) });
       } else if (part.type === "tool") {
         // the row's id and the call's own id name it for the capped fetch
         // (a space: a %20 in the URL, never a control character)
@@ -642,6 +679,7 @@ export function opencodeReader({ DatabaseSync, path, maxMessages = MAX_PAGE_MESS
     return {
       v1,
       v2,
+      v2Parts: v2 && wholeTables(handle, TABLES_V2_PARTS, columns),
       events: v1 && OPTIONAL.event_sequence.every((column) => events.has(column)),
       archive: (v1 && OPTIONAL.session.every((column) => sessions.has(column))) || (v2 && sessionsV2.has("time_archived")),
       version: (v1 && sessions.has(SESSION_VERSION)) || (v2 && sessionsV2.has(SESSION_VERSION)),
@@ -751,7 +789,8 @@ export function opencodeReader({ DatabaseSync, path, maxMessages = MAX_PAGE_MESS
   // ---------------------------------------------------------------------------
   // V2. OpenCode 2 writes a session to session_v2 and its messages to
   // session_message, with each tool call's output in the message's content
-  // (no part rows). A session the old tables do not hold is read from there,
+  // (OpenCode 2.4: in session_part rows, the content left empty; see
+  // fillPartsV2). A session the old tables do not hold is read from there,
   // the same way: a page of its newest messages, its undo, its question.
   // Its keys are the messages' seq, unique per session and always increasing.
 
@@ -760,7 +799,13 @@ export function opencodeReader({ DatabaseSync, path, maxMessages = MAX_PAGE_MESS
     if (!row) return null;
     const changed = db.statement("messagesChangedV2").get(session) ?? {};
     const revert = createHash("sha256").update(string(row.revert)).digest("base64url").slice(0, 12);
-    return [row.time_updated, revert, changed.updated ?? "", changed.messages ?? 0].join(":");
+    const identity = [row.time_updated, revert, changed.updated ?? "", changed.messages ?? 0];
+    // a part row changes alone while its tool runs and its words stream
+    if (db.shape.v2Parts) {
+      const parts = db.statement("partsChangedV2").get(session) ?? {};
+      identity.push(parts.updated ?? "", parts.parts ?? 0);
+    }
+    return identity.join(":");
   }
 
   function revertOfV2(db, row) {
@@ -792,6 +837,9 @@ export function opencodeReader({ DatabaseSync, path, maxMessages = MAX_PAGE_MESS
   // A V2 session's pending question: its newest assistant rows, looking for
   // a question call still running.
   function pendingQuestionV2(db, session) {
+    // OpenCode 2.4's part rows are newer than any content a message holds
+    const asked = pendingQuestionPartV2(db, session);
+    if (asked !== undefined) return asked;
     const rows = db.statement("pendingQuestionV2").all({ session, large: PENDING_QUESTION_BYTES, rows: 32 });
     for (const v2row of rows) {
       let info;
@@ -818,8 +866,12 @@ export function opencodeReader({ DatabaseSync, path, maxMessages = MAX_PAGE_MESS
     let take = Math.min(prompts.length, MAX_PAGE_PROMPTS);
     let start = prompts.length > MAX_PAGE_PROMPTS ? prompts[MAX_PAGE_PROMPTS - 1] : floor;
     const tooLarge = (from) => {
-      const cost = db.statement("pageBytesV2").get({ session, fromSeq: from, toSeq: end, large: V2_LARGE_ROW_BYTES }) ?? {};
-      return Number(cost.bytes ?? 0) > MAX_PAGE_BYTES || Number(cost.parts ?? 0) > MAX_PAGE_PARTS;
+      const range = { session, fromSeq: from, toSeq: end, large: V2_LARGE_ROW_BYTES };
+      const cost = db.statement("pageBytesV2").get(range) ?? {};
+      const parts = db.shape.v2Parts ? db.statement("pagePartBytesV2").get(range) ?? {} : {};
+      const bytes = Number(cost.bytes ?? 0) + Number(parts.bytes ?? 0);
+      const count = Number(cost.parts ?? 0) + Number(parts.parts ?? 0);
+      return bytes > MAX_PAGE_BYTES || count > MAX_PAGE_PARTS;
     };
     while (take > 1 && tooLarge(start)) {
       take = Math.floor(take / 2);
@@ -842,11 +894,51 @@ export function opencodeReader({ DatabaseSync, path, maxMessages = MAX_PAGE_MESS
       return shaped ? { id: String(row.id), time: Number(row.time_created), seq: Number(row.seq), type: String(row.type), info: shaped.info } : null;
     }).filter((row) => row !== null);
     if (messages.length === 0) return { messages, start: from };
+    if (db.shape.v2Parts) fillPartsV2(db, session, messages, messages[0].seq, to);
     // the cursor is null when the page reaches the session's first message
     const first = messages[0];
     const hasEarlier = db.statement("v2FirstBefore").get({ session, seq: first.seq });
     const start = hasEarlier ? first.seq : V2_BEGINNING;
     return { messages, start };
+  }
+
+  // OpenCode 2.4 writes an assistant message's content as session_part rows
+  // and leaves the message's own content empty: a message without content
+  // takes its rows', in their order. However large a row is, what crosses into
+  // JavaScript is bounded as V1's parts are: a large row comes reduced (its
+  // output's length and first words beside it), the rows stop at
+  // MAX_PAGE_BYTES and MAX_PAGE_PARTS, the newest kept.
+  function fillPartsV2(db, session, messages, from, to) {
+    const rows = db.statement("partsV2").all({
+      session, fromSeq: from, toSeq: to, large: V2_LARGE_ROW_BYTES, textChars: LARGE_TEXT_CHARS,
+      preview: TOOL_OUTPUT_PREVIEW_CHARS, budget: MAX_PAGE_BYTES, rows: MAX_PAGE_PARTS,
+    });
+    const byMessage = new Map();
+    for (const row of rows) {
+      const id = String(row.message_id);
+      const item = parse(string(row.data));
+      if (row.reduced) item.brief = { output_size: row.output_size, output_preview: row.output_preview };
+      if (!byMessage.has(id)) byMessage.set(id, []);
+      byMessage.get(id).push({ ordinal: Number(row.ordinal), item });
+    }
+    for (const message of messages) {
+      const items = byMessage.get(message.id);
+      if (!items) continue;
+      const info = record(message.info);
+      if (Array.isArray(info.content) && info.content.length > 0) continue;
+      info.content = items.sort((a, b) => a.ordinal - b.ordinal).map(({ item }) => item);
+      message.info = info;
+    }
+  }
+
+  // The newest question call still running in a session's part rows: what it
+  // asks, null when it asks nothing readable; undefined when none is running.
+  function pendingQuestionPartV2(db, session) {
+    if (!db.shape.v2Parts) return undefined;
+    const row = db.statement("pendingQuestionPartV2").get({ session, large: PENDING_QUESTION_BYTES });
+    if (!row) return undefined;
+    const input = parse(string(row.input));
+    return Array.isArray(input.questions) ? { name: "question", input: { questions: input.questions } } : null;
   }
 
   const operations = {
@@ -989,7 +1081,11 @@ export function opencodeReader({ DatabaseSync, path, maxMessages = MAX_PAGE_MESS
         const rowId = words.slice(0, at);
         const callId = words.slice(at + 1);
         if (MESSAGE_ID.test(rowId) && TOOL_ID.test(callId)) {
-          const v2row = db.statement("toolPartV2").get({ id: rowId, session, tool: callId, max: TOOL_OUTPUT_MAX_CHARS });
+          // OpenCode 2.4 keeps the call in its own part row, else it is an item of the message's content
+          const partRow = db.shape.v2Parts
+            ? db.statement("toolPartRowV2").get({ id: rowId, session, tool: callId, max: TOOL_OUTPUT_MAX_CHARS })
+            : undefined;
+          const v2row = partRow ?? db.statement("toolPartV2").get({ id: rowId, session, tool: callId, max: TOOL_OUTPUT_MAX_CHARS });
           if (v2row) {
             const output = string(v2row.output);
             const size = Number(v2row.size ?? 0);
@@ -1016,22 +1112,7 @@ export function opencodeReader({ DatabaseSync, path, maxMessages = MAX_PAGE_MESS
         if (Array.isArray(input.questions)) return { name: "question", input: { questions: input.questions } };
       }
       if (!db.shape.v2) return null;
-      const rows = db.statement("pendingQuestionV2").all({ session, large: PENDING_QUESTION_BYTES, rows: 32 });
-      for (const v2row of rows) {
-        let info;
-        try { info = record(JSON.parse(v2row.data)); } catch { continue; }
-        const content = Array.isArray(info.content) ? info.content : [];
-        for (let i = content.length - 1; i >= 0; i -= 1) {
-          const item = record(content[i]);
-          if (item.type !== "tool" || item.name !== "question") continue;
-          const state = record(item.state);
-          if (state.status !== "running") continue;
-          const input = record(state.input);
-          if (Array.isArray(input.questions)) return { name: "question", input: { questions: input.questions } };
-          return null;
-        }
-      }
-      return null;
+      return pendingQuestionV2(db, session);
     },
 
     // A folder's newest `limit` top-level sessions across both tables, as
