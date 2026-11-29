@@ -7,10 +7,10 @@
 // metadata, a `before` cursor, a history id and a version.
 //
 // The same database holds OpenCode's sign-ins and the secrets of shared
-// sessions. Only the fixed statements in
-// STATEMENTS ever run here, all of them on session, message, part and
-// event_sequence; no statement is built from what a request names, and
-// nothing else is read. A test holds this list to that. The reads run in a
+// sessions. Only the fixed statements in STATEMENTS ever run here, all of
+// them on session, message, part and event_sequence, and OpenCode 2's
+// session_v2, session_message and session_part; no statement is built from
+// what a request names, and nothing else is read. A test holds this list to that. The reads run in a
 // worker thread (opencode-worker.mjs) with this same code and list.
 import { createHash } from "node:crypto";
 import { stat } from "node:fs/promises";
@@ -36,11 +36,13 @@ import {
 } from "./pages.mjs";
 // What a V2 page reads: the rows that fit, whole. The V1 reader read whole
 // rows of at most LARGE_ROW_BYTES and reduced the rest in SQLite (its output
-// then fetched capped by id); the V2 table has no per-part rows, so one huge
-// message would have to cross into JavaScript whole. A page instead never
-// reads a V2 row larger than this; the row's tool calls and words are shown
-// with the same cut as V1's large parts (their outputs by the capped fetch,
-// their words at LARGE_TEXT_CHARS).
+// then fetched capped by id); up to OpenCode 2.3 a V2 message keeps every
+// part in its own row, so one huge message would have to cross into
+// JavaScript whole. A page instead never reads a V2 row larger than this; the
+// row's tool calls and words are shown with the same cut as V1's large parts
+// (their outputs by the capped fetch, their words at LARGE_TEXT_CHARS).
+// OpenCode 2.4's session_part rows are held to the same size, each reduced
+// in SQLite as a V1 part is (see fillPartsV2).
 export const V2_LARGE_ROW_BYTES = 32 * 1024;
 
 // OpenCode's session ids: "ses_" and its ascending id.
@@ -76,20 +78,22 @@ const RANGE_V2 = "m.session_id = $session AND (m.time_created > $fromTime OR (m.
 const SESSION_RANGE_V2 = "(time_created > $fromTime OR (time_created = $fromTime AND id >= $fromId)) AND (time_created < $toTime OR (time_created = $toTime AND id < $toId))";
 // What a tool part answered (its output, error or running output), as text, of the row `data`.
 const outputOf = (data) => `CASE ${data} ->> '$.state.status' WHEN 'completed' THEN CASE WHEN json_type(${data}, '$.state.output') = 'text' THEN ${data} ->> '$.state.output' END WHEN 'error' THEN CASE WHEN json_type(${data}, '$.state.error') = 'text' THEN ${data} ->> '$.state.error' END WHEN 'running' THEN CASE WHEN json_type(${data}, '$.state.metadata.output') = 'text' THEN ${data} ->> '$.state.metadata.output' END END`;
-// A large part as a page reads it: a tool call without its output (and
-// without its input, when that alone is too large), text cut at
-// $textChars, anything else its type and mime only.
-const TOOL_BRIEF = "json_remove(p.data, '$.state.output', '$.state.metadata', '$.state.attachments', '$.state.error', '$.state.raw')";
-const PART_BRIEF = `CASE p.data ->> '$.type' WHEN 'tool' THEN CASE WHEN octet_length(${TOOL_BRIEF}) <= $large THEN ${TOOL_BRIEF} ELSE json_remove(${TOOL_BRIEF}, '$.state.input') END WHEN 'text' THEN json_set(json_remove(p.data, '$.metadata'), '$.text', substr(p.data ->> '$.text', 1, $textChars)) WHEN 'reasoning' THEN json_set(json_remove(p.data, '$.metadata'), '$.text', substr(p.data ->> '$.text', 1, $textChars)) ELSE json_object('type', p.data ->> '$.type', 'mime', p.data ->> '$.mime') END`;
-// What a V2 tool call (an item of a message's content, or a session_part
-// row's `data`) answered, as text: its error once failed, its output so far
-// while running, else its content's words (v2ToolOutputOf's reading).
+// A large part as a page reads it: a tool call without its output (`output`,
+// the path its output sits at) and without its input when that alone is too
+// large, text cut at $textChars, anything else its type and mime only.
+const partBrief = (output) => {
+  const tool = `json_remove(p.data, '${output}', '$.state.metadata', '$.state.attachments', '$.state.error', '$.state.raw')`;
+  const words = "json_set(json_remove(p.data, '$.metadata'), '$.text', substr(p.data ->> '$.text', 1, $textChars))";
+  return `CASE p.data ->> '$.type' WHEN 'tool' THEN CASE WHEN octet_length(${tool}) <= $large THEN ${tool} ELSE json_remove(${tool}, '$.state.input') END WHEN 'text' THEN ${words} WHEN 'reasoning' THEN ${words} ELSE json_object('type', p.data ->> '$.type', 'mime', p.data ->> '$.mime') END`;
+};
+const PART_BRIEF = partBrief("$.state.output");
+// What a V2 tool call (a session_part row's `data`) answered, as text: its
+// error once failed, its output so far while running, else its content's
+// words. v2ToolOutputOf reads the same in JavaScript; toolPartV2 joins the
+// words of a call inside a message's content the same way.
 const outputOfV2 = (data) => `CASE ${data} ->> '$.state.status' WHEN 'error' THEN COALESCE(CASE WHEN json_type(${data}, '$.state.error.message') = 'text' THEN ${data} ->> '$.state.error.message' END, CASE WHEN json_type(${data}, '$.state.error') = 'text' THEN ${data} ->> '$.state.error' END) ELSE CASE WHEN json_type(${data}, '$.state.content') = 'array' THEN (SELECT GROUP_CONCAT(json_extract(c.value, '$.text'), CHAR(10)) FROM json_each(${data}, '$.state.content') AS c WHERE json_type(c.value) = 'object' AND json_extract(c.value, '$.type') = 'text') WHEN json_type(${data}, '$.state.metadata.output') = 'text' THEN ${data} ->> '$.state.metadata.output' END END`;
-// A large session_part row as a page reads it, the way PART_BRIEF reduces
-// a V1 part: a tool call without its output (and without its input, when
-// that alone is too large), text cut at $textChars, anything else its type.
-const TOOL_BRIEF_V2 = "json_remove(p.data, '$.state.content', '$.state.metadata', '$.state.attachments', '$.state.error', '$.state.raw')";
-const PART_BRIEF_V2 = `CASE p.data ->> '$.type' WHEN 'tool' THEN CASE WHEN octet_length(${TOOL_BRIEF_V2}) <= $large THEN ${TOOL_BRIEF_V2} ELSE json_remove(${TOOL_BRIEF_V2}, '$.state.input') END WHEN 'text' THEN json_set(json_remove(p.data, '$.metadata'), '$.text', substr(p.data ->> '$.text', 1, $textChars)) WHEN 'reasoning' THEN json_set(json_remove(p.data, '$.metadata'), '$.text', substr(p.data ->> '$.text', 1, $textChars)) ELSE json_object('type', p.data ->> '$.type') END`;
+// A large session_part row, reduced as a V1 part is (its output in its content).
+const PART_BRIEF_V2 = partBrief("$.state.content");
 // The session_part rows of a page's messages (by seq).
 const PAGE_PARTS_V2 = "session_id = $session AND message_id IN (SELECT id FROM session_message WHERE session_id = $session AND seq >= $fromSeq AND seq < $toSeq)";
 // A large message as a page reads it: the fields parseOpencodeTurns and opencodeMetadata read.
@@ -131,7 +135,8 @@ export const STATEMENTS = Object.freeze({
   // ---------------------------------------------------------------------------
   // The tables OpenCode 2 writes instead (session_v2, session_message; up to
   // 2.3 its tool outputs sit in the message's content, from 2.4 in
-  // session_part, below). They are read only for a session the old tables do not hold.
+  // session_part, below). They are read only for a session the old tables
+  // do not hold.
   sessionV2: "SELECT id, parent_id, fork_session_id, directory, revert, time_updated, version FROM session_v2 WHERE id = ?",
   sessionV2Version: "SELECT version FROM session_v2 WHERE id = ?",
   newestInDirectoryV2: "SELECT id FROM session_v2 WHERE directory = ? AND parent_id IS NULL AND time_archived IS NULL ORDER BY time_updated DESC, id DESC LIMIT 1",
@@ -420,6 +425,10 @@ export function shapeV2Row(data, large, rawSize = Buffer.byteLength(String(data)
 // marks it so the parts know to fetch their whole output by id.
 const infoLarge = (row) => record(row.info).large === true;
 
+// What a reduced session_part row carries beside its item ({ output_size,
+// output_preview }): a symbol, so no key of the row's own JSON can pass for it.
+const REDUCED = Symbol("reduced part row");
+
 // V2's message types the chat shows: the conversation's turns. The rest
 // (idle, system, compaction's mark) is OpenCode's bookkeeping, shown the way
 // V1's compaction part was: the mark at its user message, the summary with
@@ -446,7 +455,7 @@ function v2ToolPart(key, item, info) {
     output: "",
   };
   // a reduced part row: its output's length and first words came beside it
-  const brief = item.brief ? record(item.brief) : null;
+  const brief = item[REDUCED] ? record(item[REDUCED]) : null;
   const large = record(info).large === true || brief !== null;
   const output = v2ToolOutputOf(state);
   if (brief !== null) {
@@ -531,7 +540,7 @@ export function parseV2Turns(rows) {
     for (const item of content) {
       const part = record(item);
       // the whole row reduced, or this item's own part row cut at LARGE_TEXT_CHARS
-      const reduced = infoLarge(row) || (part.brief !== undefined && string(part.text).length >= LARGE_TEXT_CHARS);
+      const reduced = infoLarge(row) || (part[REDUCED] !== undefined && string(part.text).length >= LARGE_TEXT_CHARS);
       if (part.type === "text" && !part.synthetic && !part.ignored && string(part.text).trim()) {
         turn.parts.push({ kind: "text", text: cut(string(part.text), reduced), ...(reduced ? { text_truncated: true } : {}) });
       } else if (part.type === "reasoning" && string(part.text).trim()) {
@@ -917,7 +926,7 @@ export function opencodeReader({ DatabaseSync, path, maxMessages = MAX_PAGE_MESS
     for (const row of rows) {
       const id = String(row.message_id);
       const item = parse(string(row.data));
-      if (row.reduced) item.brief = { output_size: row.output_size, output_preview: row.output_preview };
+      if (row.reduced) item[REDUCED] = { output_size: row.output_size, output_preview: row.output_preview };
       if (!byMessage.has(id)) byMessage.set(id, []);
       byMessage.get(id).push({ ordinal: Number(row.ordinal), item });
     }
