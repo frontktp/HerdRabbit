@@ -11,13 +11,13 @@ import {
   paneServerId,
   reconcileLiveStatus,
   seenCompletions,
-} from "../ui-model.js?v=1.4.64";
-import { chatAgent } from "../lens-preference.js?v=1.4.64";
-import { previewFor } from "../file-preview.js?v=1.4.64";
-import { foldersOf, isFileName, isFolderPath, pathCandidates, trimTrailingSlashes } from "../path-links.js?v=1.4.64";
-import { writePanePreference } from "../pane-preference.js?v=1.4.64";
-import { createElement } from "./dom.js?v=1.4.64";
-import { idOf } from "./snapshot.js?v=1.4.64";
+} from "../ui-model.js?v=1.4.65";
+import { chatAgent } from "../lens-preference.js?v=1.4.65";
+import { previewFor } from "../file-preview.js?v=1.4.65";
+import { foldersOf, isFileName, isFolderPath, pathCandidates, trimTrailingSlashes } from "../path-links.js?v=1.4.65";
+import { writePanePreference } from "../pane-preference.js?v=1.4.65";
+import { createElement } from "./dom.js?v=1.4.65";
+import { idOf } from "./snapshot.js?v=1.4.65";
 
 // The selected pane: its heading, the file names in its terminal that open as
 // links, choosing which pane to show after a snapshot, the live agent statuses,
