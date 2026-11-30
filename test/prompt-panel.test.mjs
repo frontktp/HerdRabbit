@@ -9,6 +9,7 @@ import { answerSteps, publicCard } from "../src/prompt/screen.mjs";
 import { PromptService } from "../src/prompt/service.mjs";
 import { fakePromptHerdr } from "./fixtures/claude-prompt.mjs";
 import * as screens from "./fixtures/panel-screens.mjs";
+import * as piScreens from "./fixtures/pi-panel-screens.mjs";
 
 const plain = (screen) => screen.replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/gu, "").replace(/\u001b\[[0-?]*[ -/]*[@-~]/gu, "");
 const labels = (parsed) => parsed?.options.map((option) => option.label);
@@ -163,6 +164,64 @@ test("OpenCode: a dialog with no search is a panel; a picker is not", () => {
   assert.equal(read.body, "No MCP servers");
 });
 
+test("Pi: its selectors are panels, read where its editor sits, with ↑ ↓ Enter and Esc whatever their hints name", () => {
+  const card = (name) => parsePanel(piScreens[name], { agent: "pi" });
+  const thinking = card("piThinking");
+  assert.equal(thinking.title, "Thinking Level");
+  assert.deepEqual(labels(thinking), ["↑", "↓", "Enter", "Ctrl+S", "Esc"]);
+  // the row picked keeps its own `· default`: it is no hint
+  assert.match(thinking.body, /→ ✓ medium .* · default/u);
+  assert.doesNotMatch(thinking.body, /Enter to select/u);
+  assert.doesNotMatch(thinking.body, /pane-test-2/u, "the conversation above the selector is not the panel's");
+  // /settings and /model have no title line of their own
+  assert.deepEqual([card("piSettings").title, labels(card("piSettings"))], ["Panel", ["↑", "↓", "Enter", "Space", "Esc"]]);
+  assert.match(card("piSettings").body, /Auto-compact/u);
+  assert.deepEqual(labels(card("piModel")), ["↑", "↓", "Enter", "Ctrl+S", "Esc"]);
+  // /tree and /resume keep their header one rule above the rows; their hints name no Esc, the card has one
+  const tree = card("piTree");
+  assert.equal(tree.title, "Session Tree");
+  assert.deepEqual(labels(tree), ["←", "→", "↑", "↓", "Ctrl+X", "Enter", "Esc"]);
+  assert.match(tree.body, /› • assistant: pane-test-2/u);
+  assert.doesNotMatch(tree.body, /ctrl\+o/u, "the hint's wrapped line is the hint's");
+  const resume = card("piResume");
+  assert.equal(resume.title, "Resume Session (Current Folder)");
+  assert.ok(!labels(resume).includes("Ctrl+D"), "no button for delete");
+  assert.deepEqual(labels(resume).slice(0, 2), ["↑", "↓"]);
+  assert.ok(labels(resume).includes("Enter"));
+  assert.equal(card("piScopedModels").title, "Model Configuration");
+  // the card id is the selector's: moving its row keeps it
+  assert.equal(thinking.id, parsePanel(plain(piScreens.piThinking).replace("→ ✓ medium", "  ✓ medium").replace("    high ", "→   high "), { agent: "pi" }).id);
+});
+
+test("Pi: a row's words are never a hint, whatever they say: no button comes from them", () => {
+  // a session's title in /resume, and a tree entry, written like Pi's hints
+  const resume = plain(piScreens.piResume).replace("  Run the bash command: echo pane-test. Then answer in one short sentence.", "  x · y confirm · ctrl+x open · ctrl+d delete");
+  assert.match(resume, /y confirm/u);
+  assert.deepEqual(labels(parsePanel(resume, { agent: "pi" })), labels(parsePanel(piScreens.piResume, { agent: "pi" })));
+  const tree = plain(piScreens.piTree).replace("  • [system]", "  • user: a · y confirm · ctrl+a all");
+  assert.deepEqual(labels(parsePanel(tree, { agent: "pi" })), ["←", "→", "↑", "↓", "Ctrl+X", "Enter", "Esc"]);
+  assert.match(parsePanel(tree, { agent: "pi" }).body, /y confirm/u, "the row stays in the panel's text");
+  // with words typed in its search (`> echo`, as Pi 1.7.0 draws it), still: the hints are Pi's
+  const typed = resume.replace(/^>\s*$/mu, "> echo");
+  assert.match(typed, /^> echo$/mu);
+  assert.deepEqual(labels(parsePanel(typed, { agent: "pi" })), labels(parsePanel(piScreens.piResume, { agent: "pi" })));
+  const last = plain(piScreens.piResume).replace(/^>\s*$/mu, "> echo")
+    .replace("  Run the bash command: echo pane-test. Then answer in one short sentence.", "  x · ctrl+x export secrets · tab evil");
+  assert.ok(!labels(parsePanel(last, { agent: "pi" })).includes("Ctrl+X"), "the last row is a session, not a hint");
+  const treeTyped = tree.replace("Type to search:", "Type to search: echo");
+  assert.deepEqual(labels(parsePanel(treeTyped, { agent: "pi" })), ["←", "→", "↑", "↓", "Ctrl+X", "Enter", "Esc"]);
+});
+
+test("Pi: no panel while its editor is there, words with a row marker typed in it, or while it works", () => {
+  for (const name of ["piIdle", "piDraft", "piWorking"]) {
+    assert.equal(parsePanel(piScreens[name], { agent: "pi" }), null, name);
+    assert.equal(panelShown(piScreens[`${name}Plain`], "pi"), false, name);
+  }
+  for (const name of ["piSettings", "piModel", "piThinking", "piTree", "piResume", "piScopedModels"]) {
+    assert.equal(panelShown(piScreens[`${name}Plain`], "pi"), true, name);
+  }
+});
+
 test("no button for a key that ends the agent, whatever its hint calls it; Esc stays", () => {
   const screen = (hint) => `${"─".repeat(60)}\n  Tasks\n  › one\n  two\n\n  ${hint}\n`;
   assert.deepEqual(labels(parsePanel(screen("ctrl+c to dismiss · q to quit · enter open · esc back"), { agent: "codex" })), ["↑", "↓", "Enter", "Esc"]);
@@ -213,6 +272,17 @@ test("an Antigravity pane is read for a panel whatever herdr says; blocked, it s
   ], { "w1:p1": screens.agyHelp, "w1:p2": "Overwrite?\nContinue? (y/n)" });
   assert.equal((await prompts.card("w1:p1")).title, "general");
   assert.equal((await prompts.card("w1:p2")).fallback, true);
+});
+
+test("a Pi pane is read for its selector whatever herdr says, and its keys go as they are", async () => {
+  const { herdr, prompts } = service([{ pane_id: "w1:p1", agent: "pi", agent_status: "idle" }], { "w1:p1": piScreens.piThinking });
+  const card = await prompts.card("w1:p1");
+  assert.deepEqual([card.panel, card.title], [true, "Thinking Level"]);
+  const down = card.options.findIndex((option) => option.label === "↓");
+  assert.deepEqual(await prompts.answer("w1:p1", { cardId: card.id, option: down }), { ok: true, stays: true });
+  assert.deepEqual(herdr.sent.map((item) => item.keys), [["down"]]);
+  herdr.outputs["w1:p1"] = piScreens.piIdle;
+  assert.equal(await prompts.card("w1:p1"), null);
 });
 
 test("a blocked pane on a panel gets the panel card, not the fallback (herdr calls Claude's /mcp blocked)", async () => {

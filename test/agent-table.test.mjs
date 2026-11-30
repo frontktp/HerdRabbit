@@ -15,6 +15,7 @@ const MATRIX = {
   opencode: { label: "OpenCode",    chat: true, card: true, slash: true,  stop: true },
   kiro:     { label: "Kiro",        chat: true, card: true, slash: true, stop: true },
   agy:      { label: "Antigravity", chat: true, card: true, slash: true, stop: true },
+  pi:       { label: "Pi",          chat: true, card: true, slash: true, stop: true },
 };
 
 test("each agent is offered exactly the features it has", () => {

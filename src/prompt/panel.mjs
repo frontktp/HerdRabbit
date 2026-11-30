@@ -1,7 +1,8 @@
 // A panel one of an agent's own `/` commands opens in its pane: Claude Code's
 // settings panel (/usage, /status, /config), its /mcp or /plugin lists,
 // Codex's /usage or /config, Kiro's /usage between its rules, Antigravity's
-// /help or /usage, OpenCode's /status dialog. Such a panel waits for keys,
+// /help or /usage, OpenCode's /status dialog, Pi's selectors (/settings,
+// /model, /tree, /resume). Such a panel waits for keys,
 // but herdr calls the pane idle, so no prompt reader nor the fallback (only
 // for blocked panes) gives it a card: this one does. The card shows the
 // panel's text, its tabs when it has some, and one button per key its hint
@@ -20,8 +21,8 @@ import { codexListWaits } from "./codex.mjs";
 import { KEY, finishPrompt } from "./screen.mjs";
 
 // The agents whose panels are known (checked on Claude Code 2.1.322, Codex
-// 0.167.0, Kiro CLI 2.35.1, Antigravity 1.5.2 and OpenCode 2.2.6).
-export const PANEL_AGENTS = Object.freeze(["claude", "codex", "kiro", "agy", "opencode"]);
+// 0.167.0, Kiro CLI 2.35.1, Antigravity 1.5.2, OpenCode 2.2.6 and Pi 1.7.0).
+export const PANEL_AGENTS = Object.freeze(["claude", "codex", "kiro", "agy", "opencode", "pi"]);
 
 // Claude's links (OSC 8) are no text. CSI_RE is screen.mjs's ANSI_RE with its
 // parameters and final byte captured: a style (`m`) is told from any other
@@ -399,6 +400,79 @@ function parseOpencodePanel(screen) {
   return null;
 }
 
+// Pi draws a selector where its editor sits: between a rule and the footer's
+// rule (the footer is that rule and the two lines under it, the folder and
+// the model). /tree and /resume put a short header (a title, keys, a search
+// line) one rule further up. A selector lists rows, the one picked marked `→`
+// or `›`, with a search line (`>`), a row count (`(1/34)`) or a key hint
+// (`Enter to select · Escape/Ctrl+C to cancel`); words typed in the editor,
+// a marker among them, are none. Its hints name Esc or not (/tree, /resume,
+// /scoped-models): Esc closes every one.
+const PI_PICKED_RE = /^\s*[→›]\s+\S/u;
+const PI_HINT_RE = /\S\s+·\s+\S/u;
+// the search line, empty or with what was typed in it (`> echo`, `Type to search: echo`)
+const PI_SEARCH_RE = /^\s*(?:>|Type to search:)(?:\s.*)?$/u;
+const PI_COUNT_RE = /^\s*\(\d+\/\d+\)\s*$/u;
+// A title longer than this is a sentence, not a title.
+const PI_TITLE_MAX = 60;
+// A header one rule above the rows has at most this many lines.
+const PI_HEADER_LINES = 6;
+// The footer under the last rule: its folder and its model.
+const PI_FOOTER_LINES = 2;
+
+// The selector's lines, { header, rows }, or null when the editor is there.
+function piSelector(lines) {
+  let end = lines.length;
+  while (end > 0 && isBlank(lines[end - 1])) end -= 1;
+  const footer = lines.findLastIndex(isRule);
+  if (footer < 0 || end - footer - 1 > PI_FOOTER_LINES) return null;
+  const above = lines.slice(0, footer).findLastIndex(isRule);
+  if (above < 0) return null;
+  const rows = lines.slice(above + 1, footer);
+  const before = lines.slice(0, above).findLastIndex(isRule);
+  const header = before >= 0 && above - before - 1 <= PI_HEADER_LINES && lines.slice(before + 1, above).some((line) => PI_HINT_RE.test(line) || PI_SEARCH_RE.test(line))
+    ? lines.slice(before + 1, above) : [];
+  if (!rows.some((line) => PI_PICKED_RE.test(line))) return null;
+  // The hints are Pi's own lines: those above its search line (/tree's and
+  // /resume's, a hint wrapping onto the lines up to it), else its last line
+  // (/settings', /model's). The rows, below the search line, are the user's
+  // or the model's words (a session's title, a tree's entry), never a hint,
+  // whatever they say: no button comes from them.
+  const lead = [...header, ...rows];
+  const searchAt = lead.findIndex((line) => PI_SEARCH_RE.test(line));
+  const hints = new Set();
+  const hintAt = searchAt > 0 ? lead.slice(0, searchAt).findIndex(isPiHint) : -1;
+  if (hintAt >= 0) for (const line of lead.slice(hintAt, searchAt)) if (!isBlank(line)) hints.add(line);
+  const last = rows.findLast((line) => !isBlank(line));
+  if (hints.size === 0 && last !== undefined && isPiHint(last)) hints.add(last);
+  const all = [...header, ...rows];
+  if (hints.size === 0 && !all.some((line) => PI_SEARCH_RE.test(line) || PI_COUNT_RE.test(line))) return null;
+  return { header, rows, hints };
+}
+
+// A key hint: parts apart by ` · `, on no row (a row may say `· default`).
+const isPiHint = (line) => PI_HINT_RE.test(line) && !PI_PICKED_RE.test(line);
+
+function parsePiPanel(screen) {
+  const found = piSelector(plainLines(screen));
+  if (!found) return null;
+  const all = [...found.header, ...found.rows];
+  // the title: a short first line that is no row, search or hint
+  const first = all.find((line) => !isBlank(line)) ?? "";
+  const named = first.trim().split(/\s{2,}/u)[0];
+  const title = !PI_PICKED_RE.test(first) && !PI_SEARCH_RE.test(first) && !found.hints.has(first) && named.length <= PI_TITLE_MAX ? named : null;
+  const hints = [...found.hints].map((line) => line.trim());
+  const body = bodyOf(all.filter((line) => line !== first || title === null)
+    .filter((line) => !PI_SEARCH_RE.test(line) && !found.hints.has(line)));
+  const keys = hints.length > 0 ? hintKeys(hints.join(" · ")) : finishKeys([]);
+  // a list with a row picked: ↑ and ↓ move, Enter takes the row, whatever its hint names
+  const has = (key) => keys.some((item) => item.key === key);
+  if (!has(KEY.up)) keys.push({ key: KEY.up, description: "Move" });
+  if (!has(KEY.down)) keys.push({ key: KEY.down, description: "Move" });
+  if (!has(KEY.enter)) keys.push({ key: KEY.enter, description: "Select" });
+  return finishPanel("pi", { name: null, title: title ?? "Panel", body, keys: inOrder(keys) });
+}
+
 // Whether the plain screen (no styles) shows a panel's hint where one ends a
 // panel: worth reading the screen again with its styles. OpenCode's screen is
 // read with them already.
@@ -406,6 +480,7 @@ export function panelShown(screen, agent) {
   if (!PANEL_AGENTS.includes(agent)) return false;
   const lines = plainLines(screen);
   if (agent === "opencode") return lines.some((line) => OPENCODE_TITLE_RE.test(line));
+  if (agent === "pi") return piSelector(lines) !== null;
   return hintIndex(lines) >= 0 || (agent === "claude" && claudeTabsRule(lines) >= 0);
 }
 
@@ -416,5 +491,6 @@ export function parsePanel(screen, { agent } = {}) {
   const plain = plainLines(text);
   if (plain.every(isBlank) || secretPrompt(strip(text)) !== null) return null;
   if (claudeListWaits(plain) || codexListWaits(plain)) return null;
+  if (agent === "pi") return parsePiPanel(text);
   return agent === "opencode" ? parseOpencodePanel(text) : parseTerminalPanel(text, agent);
 }
