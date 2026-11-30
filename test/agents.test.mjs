@@ -9,10 +9,10 @@ test("every agent has its own name", () => {
 });
 
 test("a feature's list is the agents that have it, in the table's order", () => {
-  assert.deepEqual(agentNamesWith("chat"), ["claude", "codex", "opencode", "kiro", "agy"]);
+  assert.deepEqual(agentNamesWith("chat"), ["claude", "codex", "opencode", "kiro", "agy", "pi"]);
   assert.deepEqual(agentNamesWith("card"), ["claude", "codex", "opencode", "kiro", "agy"]);
-  assert.deepEqual(agentNamesWith("slash"), ["claude", "codex", "opencode", "kiro", "agy"]);
-  assert.deepEqual(agentNamesWith("stop"), ["claude", "codex", "opencode", "kiro", "agy"]);
+  assert.deepEqual(agentNamesWith("slash"), ["claude", "codex", "opencode", "kiro", "agy", "pi"]);
+  assert.deepEqual(agentNamesWith("stop"), ["claude", "codex", "opencode", "kiro", "agy", "pi"]);
   assert.deepEqual(agentNamesWith("nothing"), []);
 });
 
@@ -26,6 +26,7 @@ test("an agent's label is looked up by its name in any case, and unknown ones ar
   assert.equal(agentLabelFor("claude"), "Claude");
   assert.equal(agentLabelFor("KIRO"), "Kiro");
   assert.equal(agentLabelFor("agy"), "Antigravity");
+  assert.equal(agentLabelFor("pi"), "Pi");
   assert.equal(agentLabelFor("cursor"), "The agent", "Cursor has a mark but no name of its own to show");
   assert.equal(agentLabelFor(null), "The agent");
 });

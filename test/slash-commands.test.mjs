@@ -18,6 +18,7 @@ import {
   MAX_SKILL_DEPTH,
   AGY_BUILT_IN_COMMANDS,
   KIRO_BUILT_IN_COMMANDS,
+  PI_BUILT_IN_COMMANDS,
   OPENCODE_BUILT_IN_COMMANDS,
   MAX_SCANNED_ENTRIES,
   SlashCommandCatalog,
@@ -630,10 +631,47 @@ test("lists Antigravity's own commands and its skills, up to the checkout's root
   assert.ok(!names(answer).includes("old-flow"), "workflows are no longer listed by Antigravity");
 });
 
+test("lists Pi's own commands, its prompt templates and its skills as /skill:name, where Pi 1.7.0 loads them", async (context) => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "slash-pi-")));
+  context.after(() => rm(root, { recursive: true, force: true }));
+  const home = join(root, "home");
+  const repo = join(root, "repo");
+  const sub = join(repo, "sub");
+  await mkdir(join(repo, ".git"), { recursive: true });
+  const skill = (folder, name, description) => writeTo(join(folder, name, "SKILL.md"), `---\nname: ${name}\ndescription: ${description}\n---\nbody\n`);
+  // the pane's own folder: .pi/prompts (direct children only) and .pi/skills (any depth)
+  await writeTo(join(sub, ".pi", "prompts", "ship.md"), "---\ndescription: Ship it\n---\nShip.\n");
+  await writeTo(join(sub, ".pi", "prompts", "nested", "deep.md"), "deep\n");
+  await skill(join(sub, ".pi", "skills", "group"), "deep-skill", "Found below a folder");
+  // .agents/skills from the pane's folder up to the checkout's root; .pi of a folder above is not read
+  await skill(join(repo, ".agents", "skills"), "repo-agent-skill", "At the checkout's root");
+  await skill(join(repo, ".pi", "skills"), "repo-pi-skill", "Pi reads .pi of the pane's folder only");
+  // the user's: <agent dir>/prompts, <agent dir>/skills and ~/.agents/skills
+  await writeTo(join(home, ".pi", "agent", "prompts", "review.md"), "Review the staged diff.\n");
+  await skill(join(home, ".pi", "agent", "skills"), "pdf-tools", "PDF work");
+  await skill(join(home, ".agents", "skills"), "graph", "Graphs");
+  const env = { HOME: home };
+  const catalog = new SlashCommandCatalog({ env, guard: localProtectedPaths({ env, home }) });
+  const answer = await catalog.list({ agent: "pi", cwd: sub });
+  assert.equal(answer.agent, "pi");
+  assert.deepEqual(names(answer, "project"), ["ship", "skill:deep-skill", "skill:repo-agent-skill"]);
+  assert.deepEqual(names(answer, "user"), ["review", "skill:pdf-tools", "skill:graph"]);
+  assert.equal(answer.commands.find((command) => command.name === "ship").description, "Ship it");
+  const built = names(answer, "built-in");
+  for (const name of ["model", "tree", "compact", "resume", "new", "session", "reload"]) assert.ok(built.includes(name), name);
+  assert.equal(built.length, PI_BUILT_IN_COMMANDS.length);
+  // PI_CODING_AGENT_DIR moves the user's folder, ~ included
+  const moved = new SlashCommandCatalog({ env: { HOME: home, PI_CODING_AGENT_DIR: "~/elsewhere" }, guard: localProtectedPaths({ env, home }) });
+  await skill(join(home, "elsewhere", "skills"), "moved-skill", "From the moved folder");
+  assert.ok(names(await moved.list({ agent: "pi", cwd: sub }), "user").includes("skill:moved-skill"));
+});
+
 test("Kiro's and Antigravity's own lists match their recorded menus", () => {
   assert.equal(KIRO_BUILT_IN_COMMANDS.length, 39);
   assert.equal(AGY_BUILT_IN_COMMANDS.length, 44);
-  for (const list of [KIRO_BUILT_IN_COMMANDS, AGY_BUILT_IN_COMMANDS]) {
+  // Pi 1.7.0's BUILTIN_SLASH_COMMANDS
+  assert.equal(PI_BUILT_IN_COMMANDS.length, 24);
+  for (const list of [KIRO_BUILT_IN_COMMANDS, AGY_BUILT_IN_COMMANDS, PI_BUILT_IN_COMMANDS]) {
     assert.equal(new Set(list.map((command) => command.name)).size, list.length);
     for (const command of list) {
       assert.match(command.name, /^[a-z][a-z0-9-]*$/u);

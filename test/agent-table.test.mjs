@@ -76,10 +76,10 @@ test("when names disagree the mark follows a fixed order, not the field they cam
 });
 
 test("the lists keep their order, and the tooltip names the agents Chat reads", () => {
-  assert.deepEqual([...CHAT_AGENTS], ["claude", "codex", "opencode", "kiro", "agy"]);
-  assert.deepEqual([...SLASH_AGENTS], ["claude", "codex", "opencode", "kiro", "agy"]);
+  assert.deepEqual([...CHAT_AGENTS], ["claude", "codex", "opencode", "kiro", "agy", "pi"]);
+  assert.deepEqual([...SLASH_AGENTS], ["claude", "codex", "opencode", "kiro", "agy", "pi"]);
   assert.equal(
     chatUnavailableText("not_supported_agent"),
-    "Chat is only for Claude Code, Codex, OpenCode, Kiro and Antigravity panes.",
+    "Chat is only for Claude Code, Codex, OpenCode, Kiro, Antigravity and Pi panes.",
   );
 });

@@ -5,6 +5,7 @@ import { SESSION_ID as CLAUDE_SESSION_ID, claudeProjectDir, parseClaudeTranscrip
 import { THREAD_ID } from "./conversation/codex.mjs";
 import { SESSION_ID as KIRO_SESSION_ID, kiroWorkspaceHash, parseKiroTranscript } from "./conversation/kiro.mjs";
 import { OPENCODE_SESSION_ID } from "./conversation/opencode.mjs";
+import { PI_SESSION_ID } from "./conversation/pi.mjs";
 import { localTranscriptStore } from "./conversation/stores.mjs";
 import { isFolder } from "./project-folder.mjs";
 
@@ -24,7 +25,7 @@ const MAX_META_BYTES = 64 * 1024;
 const KIRO_SESSION = new RegExp(`^sess_${KIRO_SESSION_ID.source.slice(1)}`, KIRO_SESSION_ID.flags.replace("i", ""));
 
 // What each agent's CLI takes to resume a session, checked against its own
-// --help (claude 2.x, codex, opencode, kiro-cli chat), and the shape of its
+// --help (claude 2.x, codex, opencode, kiro-cli chat, pi 1.7.0), and the shape of its
 // session ids. Only an id of exactly that shape is ever put after the flag.
 // agy (`--conversation <id>`) has a flag but no way here to tell which of its
 // conversations ran in a folder, so it is not listed.
@@ -33,6 +34,7 @@ const RESUME = Object.freeze({
   codex: Object.freeze({ id: THREAD_ID, args: "resume" }),
   opencode: Object.freeze({ id: OPENCODE_SESSION_ID, args: "--session" }),
   kiro: Object.freeze({ id: KIRO_SESSION, args: "chat --resume-id" }),
+  pi: Object.freeze({ id: PI_SESSION_ID, args: "--session" }),
 });
 
 export function canResume(agent) {
@@ -106,7 +108,8 @@ export class AgentSessions {
     const found = agent === "claude" ? await this.#claude(cwd)
       : agent === "codex" ? await this.#store.codex.recentThreads(cwd, this.#limit)
         : agent === "kiro" ? await this.#kiro(cwd)
-          : await this.#store.opencode.recent(cwd, this.#limit);
+          : agent === "pi" ? await this.#store.pi.recent(cwd, this.#limit)
+            : await this.#store.opencode.recent(cwd, this.#limit);
     return cleanSessionList(agent, found).slice(0, this.#limit);
   }
 

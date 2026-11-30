@@ -11,6 +11,8 @@
 //                                   locateCodexRollout lists the calls)
 //   opencode                     -> OpenCode's database (opencode.mjs's
 //                                   localOpencodeStore), a store of its own
+//   pi                           -> where Pi's session files are (pi.mjs's
+//                                   localPiStore)
 // plus the limits a page read keeps to on that store.
 import { open, readFile, readdir, readlink, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -20,6 +22,7 @@ import { MAX_TITLE_LENGTH, THREAD_ID } from "./codex.mjs";
 import { SESSION_ID as KIRO_SESSION_ID } from "./kiro.mjs";
 import { defaultAgyDataDir, localAgyStore } from "./agy.mjs";
 import { defaultOpencodeDb, localOpencodeStore } from "./opencode.mjs";
+import { defaultPiAgentDir, localPiStore } from "./pi.mjs";
 
 const MiB = 1024 * 1024;
 // How many project folders a scan looks into at once.
@@ -92,7 +95,7 @@ async function isFile(path, statFile = stat) {
 }
 
 // `statFile`: how a candidate file is looked at (a test counts the calls).
-export function localTranscriptStore({ configDir = defaultClaudeConfigDir(), codexHome = defaultCodexHome(), opencodeDb = defaultOpencodeDb(), kiroConfigDir = defaultKiroConfigDir(), agyDataDir = defaultAgyDataDir(), procRoot = "/proc", limits = LOCAL_LIMITS, statFile = stat } = {}) {
+export function localTranscriptStore({ configDir = defaultClaudeConfigDir(), codexHome = defaultCodexHome(), opencodeDb = defaultOpencodeDb(), kiroConfigDir = defaultKiroConfigDir(), agyDataDir = defaultAgyDataDir(), piAgentDir = defaultPiAgentDir(), procRoot = "/proc", limits = LOCAL_LIMITS, statFile = stat } = {}) {
   const projects = join(configDir, "projects");
   // session id -> the file a project scan found it in; checked again on every use
   const found = new Map();
@@ -105,6 +108,7 @@ export function localTranscriptStore({ configDir = defaultClaudeConfigDir(), cod
     opencode: localOpencodeStore({ path: opencodeDb }),
     kiro: localKiroStore(kiroConfigDir, { procRoot }),
     agy: localAgyStore(agyDataDir),
+    pi: localPiStore(piAgentDir),
     ...limits,
     async locate(session, projectDirs) {
       if (!SESSION_ID.test(session)) return null;

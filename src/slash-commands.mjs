@@ -1,5 +1,5 @@
 // The `/` commands a pane's agent takes, for the composer's command list:
-// Claude Code's, Codex's, OpenCode's, Kiro's and Antigravity's own, and the
+// Claude Code's, Codex's, OpenCode's, Kiro's, Antigravity's and Pi's own, and the
 // skills, commands and prompts the user, the pane's project and the installed
 // Claude plugins add.
 //
@@ -16,10 +16,11 @@ import { homedir } from "node:os";
 import { posix } from "node:path";
 import { agentExecutable } from "./agent-commands.mjs";
 import { COMMAND_NAME, commandLine } from "./command-names.mjs";
+import { defaultPiAgentDir } from "./conversation/pi.mjs";
 import { paneAgentName } from "./pane-agent.mjs";
 import { defaultProtectedPaths } from "./protected-paths.mjs";
 
-export const COMMAND_AGENTS = Object.freeze(["claude", "codex", "opencode", "kiro", "agy"]);
+export const COMMAND_AGENTS = Object.freeze(["claude", "codex", "opencode", "kiro", "agy", "pi"]);
 // A command file larger than this is listed by its name alone, unread.
 export const MAX_COMMAND_FILE_BYTES = 64 * 1024;
 // Of a command file, only this much is read: the frontmatter and the first lines.
@@ -389,6 +390,36 @@ export const AGY_BUILT_IN_COMMANDS = builtIn([
   ["antigravity-guide", "Provides a comprehensive guide, quick reference, and sitemap for Google Antigravity (AGY), including the Antigravity CLI (agy), Antigravity 2.0, Antigravity IDE, Python SDK,..."],
 ]);
 
+// Pi's own `/` commands, as its build lists them (BUILTIN_SLASH_COMMANDS of
+// @earendil-works/pi-coding-agent 1.7.0, read 2026-11-30). Commands an
+// extension registers are not on disk and are not listed.
+export const PI_BUILT_IN_COMMANDS = builtIn([
+  ["settings", "Open settings menu"],
+  ["model", "Select model (opens selector UI)"],
+  ["tree", "Navigate session tree (switch branches)"],
+  ["thinking", "Set thinking level"],
+  ["scoped-models", "Enable/disable models for Ctrl+P cycling"],
+  ["export", "Export session (HTML default, or specify path: .html/.jsonl)"],
+  ["import", "Import a JSONL session, preserving its ID and working directory"],
+  ["share", "Share session via a Radius artifact or a GitHub gist"],
+  ["bug", "Report a bug to the Pi developers"],
+  ["copy", "Copy last agent message to clipboard"],
+  ["name", "Set session display name"],
+  ["session", "Show session info and stats"],
+  ["changelog", "Show changelog entries"],
+  ["hotkeys", "Show all keyboard shortcuts"],
+  ["fork", "Create a new fork from a previous user message"],
+  ["clone", "Duplicate the current session at the current position"],
+  ["trust", "Save project trust decision for future sessions"],
+  ["login", "Configure provider authentication"],
+  ["logout", "Remove provider authentication"],
+  ["new", "Start a new session"],
+  ["compact", "Manually compact the session context"],
+  ["resume", "Resume another session"],
+  ["reload", "Reload keybindings, extensions, skills, prompts, themes, and context files"],
+  ["quit", "Quit Pi"],
+]);
+
 // The OpenCode server's own commands: a skill of the same name is not one.
 const OPENCODE_SERVER_COMMANDS = new Set(["init", "review"]);
 
@@ -421,6 +452,7 @@ export function builtInCommands(agent) {
   if (agent === "codex") return CODEX_BUILT_IN_COMMANDS;
   if (agent === "kiro") return KIRO_BUILT_IN_COMMANDS;
   if (agent === "agy") return AGY_BUILT_IN_COMMANDS;
+  if (agent === "pi") return PI_BUILT_IN_COMMANDS;
   return [];
 }
 
@@ -557,6 +589,7 @@ export class SlashCommandCatalog {
     this.codexDir = posix.resolve(env.CODEX_HOME || posix.join(home, ".codex"));
     this.kiroDir = posix.resolve(env.KIRO_CONFIG_DIR && env.KIRO_CONFIG_DIR.startsWith("/") ? env.KIRO_CONFIG_DIR : posix.join(home, ".kiro"));
     this.agyDir = posix.resolve(home, ".gemini", "config");
+    this.piDir = posix.resolve(defaultPiAgentDir(env, home));
     this.env = env;
     this.guard = guard;
     this.ttlMs = ttlMs;
@@ -633,6 +666,7 @@ export class SlashCommandCatalog {
     if (agent === "opencode") return this.#opencode(scan, cwd);
     if (agent === "kiro") return this.#kiro(scan, cwd);
     if (agent === "agy") return this.#agy(scan, cwd);
+    if (agent === "pi") return this.#pi(scan, cwd);
     if (agent === "codex") {
       const base = await this.#real(this.codexDir);
       if (base) await this.#commands(scan, posix.join(this.codexDir, "prompts"), base, { prefix: "prompts:", source: "user", depth: 0 });
@@ -686,6 +720,34 @@ export class SlashCommandCatalog {
       await this.#skills(scan, posix.join(base, ".agents", "skills"), base, { prefix: "", source: "project" });
     }
     if (userDir) await this.#skills(scan, posix.join(userDir, "skills"), userDir, { prefix: "", source: "user" });
+    return scan.out;
+  }
+
+  // Pi's prompt templates and skills, as Pi 1.7.0 loads them: `/name` for each
+  // `.md` directly in `.pi/prompts` of the pane's folder, then in
+  // `<agent dir>/prompts`; `/skill:name` for each SKILL.md under `.pi/skills`
+  // of the pane's folder, `.agents/skills` of it and each folder above it up
+  // to its checkout's root, then `<agent dir>/skills` and `~/.agents/skills`.
+  // Resources Pi's settings or packages add are not listed (settings files
+  // are never opened here).
+  async #pi(scan, cwd) {
+    const userDir = await this.#real(this.piDir);
+    const homeReal = await this.#real(this.home);
+    const folder = cwd ? await this.#real(cwd) : null;
+    const skip = new Set();
+    if (folder && folder !== homeReal) {
+      await this.#commands(scan, posix.join(folder, ".pi", "prompts"), folder, { prefix: "", source: "project", depth: 0 });
+    }
+    if (userDir) await this.#commands(scan, posix.join(userDir, "prompts"), userDir, { prefix: "", source: "user", depth: 0 });
+    if (folder && folder !== homeReal) {
+      await this.#skillTree(scan, posix.join(folder, ".pi", "skills"), folder, { source: "project", skip, prefix: "skill:" });
+    }
+    const projects = cwd ? await this.#projectFolders(cwd, async (candidate) => candidate === homeReal) : [];
+    for (const base of projects) {
+      await this.#skillTree(scan, posix.join(base, ".agents", "skills"), base, { source: "project", skip, prefix: "skill:" });
+    }
+    if (userDir) await this.#skillTree(scan, posix.join(userDir, "skills"), userDir, { source: "user", skip, prefix: "skill:" });
+    if (homeReal) await this.#skillTree(scan, posix.join(homeReal, ".agents", "skills"), homeReal, { source: "user", skip, prefix: "skill:" });
     return scan.out;
   }
 
@@ -768,7 +830,7 @@ export class SlashCommandCatalog {
   // OpenCode names it; one without a name is not a skill to OpenCode and is
   // not listed. One too large to read goes by its folder's name. A name in
   // `skip` (a command's) is not listed again.
-  async #skillTree(scan, folder, base, { source, skip }) {
+  async #skillTree(scan, folder, base, { source, skip, prefix = "" }) {
     const root = await this.#within(scan, folder, base);
     if (!root || (await this.#kind(root)) !== "directory") return;
     const visited = new Set();
@@ -787,9 +849,11 @@ export class SlashCommandCatalog {
           const head = await this.#head(real);
           const fallback = head === null && directory !== root ? posix.basename(directory) : "";
           const skill = head === null ? fallback : parseFrontmatter(head).fields.name ?? "";
-          if (!isCommandName(skill) || skip.has(skill)) continue;
-          skip.add(skill);
-          this.#add(scan, skill, head === null ? "" : parseFrontmatter(head).fields.description ?? "", source);
+          const command = `${prefix}${skill}`;
+          // a nameless skill is no command, even with a prefix (`skill:` alone)
+          if (!skill || !isCommandName(command) || skip.has(command)) continue;
+          skip.add(command);
+          this.#add(scan, command, head === null ? "" : parseFrontmatter(head).fields.description ?? "", source);
         }
       }
     };

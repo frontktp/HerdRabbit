@@ -14,7 +14,8 @@
 //            panels are panel cards whatever its status)
 //   slash    its `/` commands are listed in the composer
 //   stop     Chat offers a Stop button: Esc interrupts it (one Esc for Kiro
-//            CLI 2.35.1 and Antigravity CLI 1.4.10 too, checked 2026-10-30)
+//            CLI 2.35.1 and Antigravity CLI 1.4.10 too, checked 2026-10-30,
+//            and for Pi 1.7.0, checked 2026-11-30)
 //
 // The order is the order these are listed in. The mark a pane wears when the
 // names it carries disagree is MARK_PRIORITY's, not this order's. The drawing
@@ -27,13 +28,15 @@ export const AGENTS = Object.freeze([
   { name: "opencode", label: "OpenCode", marks: ["opencode"], chat: true, card: true, slash: true, stop: true },
   { name: "kiro", label: "Kiro", marks: ["kiro"], chat: true, card: true, slash: true, stop: true },
   { name: "agy", label: "Antigravity", marks: ["agy", "antigravity"], chat: true, card: true, slash: true, stop: true },
+  // Pi asks nothing before it runs a tool: no prompt card of its own
+  { name: "pi", label: "Pi", marks: ["pi"], chat: true, slash: true, stop: true },
   { name: "cursor", product: "Cursor Agent", marks: ["cursor"] },
 ].map((agent) => Object.freeze(agent)));
 
 // Which agent's mark a pane wears when the names it carries name more than one
 // (a session another agent left behind can name a different agent than the
 // pane's): the first of these.
-export const MARK_PRIORITY = Object.freeze(["claude", "codex", "agy", "opencode", "cursor", "kiro"]);
+export const MARK_PRIORITY = Object.freeze(["claude", "codex", "agy", "opencode", "cursor", "kiro", "pi"]);
 
 // The names of the agents with a feature, in the table's order.
 export function agentNamesWith(feature) {

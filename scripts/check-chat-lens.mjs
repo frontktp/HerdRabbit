@@ -426,7 +426,7 @@ try {
     await page.locator('.pane-button[data-pane-id="w1:p2"]').click();
     await page.waitForFunction(() => document.querySelector("#lens-chat").getAttribute("aria-disabled") === "true");
     assert.equal(await lens(), "terminal");
-    assert.equal(await page.locator("#lens-chat").getAttribute("title"), "Chat is only for Claude Code, Codex, OpenCode, Kiro and Antigravity panes.");
+    assert.equal(await page.locator("#lens-chat").getAttribute("title"), "Chat is only for Claude Code, Codex, OpenCode, Kiro, Antigravity and Pi panes.");
     // A phone's menu leaves Chat out of its list instead.
     if (mobile) assert.equal(await page.locator('#header-more [data-action="lens-chat"]').count(), 0, "no Chat item for a pane without a chat");
     else await page.locator("#lens-chat").click({ force: true });

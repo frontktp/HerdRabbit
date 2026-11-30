@@ -1,5 +1,5 @@
 // A pane's conversation, from the pane id the browser knows: which agent it
-// runs (Claude Code, Codex, OpenCode, Kiro CLI or Antigravity, each with its
+// runs (Claude Code, Codex, OpenCode, Kiro CLI, Antigravity or Pi, each with its
 // own format), which file
 // (or, for OpenCode, which session of its database) of this machine's holds
 // it, and the page or tool output asked for. A PC connected with Connect PC
@@ -10,6 +10,7 @@ import { CLAUDE_TRANSCRIPT, SESSION_ID, locateClaudeTranscript, pendingClaudeAsk
 import { CODEX_TRANSCRIPT, THREAD_ID, codexTitleThreadName, isCodexProcess, locateCodexRollout } from "./codex.mjs";
 import { KIRO_TRANSCRIPT, SESSION_ID as KIRO_SESSION_ID, kiroWorkspaceHash } from "./kiro.mjs";
 import { AGY_TRANSCRIPT, isAgyProcess } from "./agy.mjs";
+import { PI_TRANSCRIPT } from "./pi.mjs";
 import { OPENCODE_SESSION, OPENCODE_SESSION_ID } from "./opencode.mjs";
 import { opencodeRunningVersion } from "./opencode-process.mjs";
 import { processStartedAt as readProcessStart } from "./process-start.mjs";
@@ -37,7 +38,7 @@ const START_TOLERANCE_MS = 2_000;
 // The screen a Codex pane is matched by, as a last resort.
 const MATCH_SCREEN_LINES = 400;
 
-const FORMATS = { claude: CLAUDE_TRANSCRIPT, codex: CODEX_TRANSCRIPT, opencode: OPENCODE_SESSION, kiro: KIRO_TRANSCRIPT, agy: AGY_TRANSCRIPT };
+const FORMATS = { claude: CLAUDE_TRANSCRIPT, codex: CODEX_TRANSCRIPT, opencode: OPENCODE_SESSION, kiro: KIRO_TRANSCRIPT, agy: AGY_TRANSCRIPT, pi: PI_TRANSCRIPT };
 
 // What a link's client must answer for its panes' conversations to be relayed.
 const LINK_CALLS = ["conversationPage", "conversationToolOutput", "conversationSignature", "conversationPendingAsk"];
@@ -265,6 +266,7 @@ export class ConversationService {
     if (agent === "opencode") return this.#resolveOpencode(paneId, { serverId, agent, format, own, pane, panes: snapshot?.panes ?? [] });
     if (agent === "kiro") return this.#resolveKiro(paneId, { serverId, agent, format, own, cwds, pane, panes: snapshot?.panes ?? [] });
     if (agent === "agy") return this.#resolveAgy(paneId, { serverId, agent, format });
+    if (agent === "pi") return this.#resolvePi(paneId, { serverId, agent, format, own, cwds, pane, panes: snapshot?.panes ?? [] });
     return this.#resolveCodex(paneId, { serverId, agent, format, own, cwds, pane });
   }
 
@@ -284,7 +286,7 @@ export class ConversationService {
       : { value: null };
     const reported = reportedId ?? running.value;
     const hashes = cwds.map((cwd) => kiroWorkspaceHash(cwd)).filter((hash) => hash !== null);
-    if (reported === null && this.#kiroFolderShared(pane, panes, serverId)) throw new ConversationUnavailable("no_session_id");
+    if (reported === null && this.#folderShared("kiro", pane, panes, serverId)) throw new ConversationUnavailable("no_session_id");
     // only a session the pane's own Kiro process names is looked for outside
     // the pane's folder (one renamed since Kiro started)
     const anywhere = reportedId === null && running.value !== null;
@@ -318,19 +320,6 @@ export class ConversationService {
     }
   }
 
-  // Whether another Kiro pane of this server works in this pane's folder: the
-  // folder's newest session could then be either pane's.
-  #kiroFolderShared(pane, panes, serverId) {
-    const folderOf = (candidate) => [candidate?.foreground_cwd, candidate?.cwd]
-      .find((value) => typeof value === "string" && value.startsWith("/")) ?? null;
-    const folder = folderOf(pane);
-    if (folder === null) return false;
-    return panes.some((peer) => peer && peer !== pane && peer.pane_id !== pane.pane_id
-      && paneAgentName(peer) === "kiro"
-      && (typeof peer.server_id === "string" && peer.server_id ? peer.server_id : LOCAL) === serverId
-      && folderOf(peer) === folder);
-  }
-
   // agy writes its ledger under a session directory named by a uuid, with no
   // cwd mapping: the pane's own agy process holds a presence lock that names
   // the session, so the session is found from the pane's foreground pids.
@@ -352,6 +341,51 @@ export class ConversationService {
   async #agyPids(paneId) {
     return (await paneForegroundProcesses(this.herdr, paneId))
       .filter((item) => Number.isSafeInteger(item?.pid) && isAgyProcess(item)).map((item) => item.pid);
+  }
+
+  // Pi writes its session to a file under a folder named for the working
+  // folder. Herdr's Pi extension reports that file (`agent_session_path`);
+  // only a file inside Pi's sessions folder is read. With none reported, the
+  // newest file of the pane's folder is the pane's, but only while it is the
+  // one Pi pane there and was written since its Pi started.
+  async #resolvePi(paneId, { serverId, agent, format, own, cwds, pane, panes }) {
+    const store = this.#store(serverId);
+    const pi = store?.pi;
+    if (!pi) throw this.#noStore();
+    const reportedPath = own && own.kind === "path" && typeof own.value === "string" ? own.value : null;
+    // herdr named a session, but not by a file this can read: another conversation would show
+    if (reportedPath === null && own && own.value !== undefined && own.value !== null && own.value !== "") {
+      throw new ConversationUnavailable("no_session_id");
+    }
+    const cwd = cwds[0] ?? null;
+    if (reportedPath === null && this.#folderShared("pi", pane, panes, serverId)) throw new ConversationUnavailable("no_session_id");
+    const found = await this.#located(`pi\0${serverId}\0${reportedPath ?? ""}\0${reportedPath ? "" : cwd ?? ""}`,
+      () => pi.locate({ path: reportedPath, cwd: reportedPath ? null : cwd }));
+    if (found.value === null) {
+      // a file herdr reports outside Pi's sessions folder, or gone, is no conversation to show
+      if (reportedPath !== null) throw new ConversationUnavailable("transcript_missing");
+      return this.#pending({ paneId, serverId, agent, format, store });
+    }
+    // the file herdr reports, before Pi wrote it: that session, with no turns
+    if (found.value.path === null) return { paneId, serverId, agent, format, store, session: found.value.session, path: null, key: found.key };
+    // the folder's newest, last written before this pane's Pi started: an earlier run's
+    if (reportedPath === null && await this.#writtenBeforeStart(paneId, found.value.mtimeMs)) {
+      return this.#pending({ paneId, serverId, agent, format, store });
+    }
+    return { paneId, serverId, agent, format, store, session: found.value.session, path: found.value.path, key: found.key };
+  }
+
+  // Whether another pane of this server running `agent` works in this pane's
+  // folder: the folder's newest session could then be either pane's.
+  #folderShared(agent, pane, panes, serverId) {
+    const folderOf = (candidate) => [candidate?.foreground_cwd, candidate?.cwd]
+      .find((value) => typeof value === "string" && value.startsWith("/")) ?? null;
+    const folder = folderOf(pane);
+    if (folder === null) return false;
+    return panes.some((peer) => peer && peer !== pane && peer.pane_id !== pane.pane_id
+      && paneAgentName(peer) === agent
+      && (typeof peer.server_id === "string" && peer.server_id ? peer.server_id : LOCAL) === serverId
+      && folderOf(peer) === folder);
   }
 
   // OpenCode's session is a row of its database: the store is that database,
