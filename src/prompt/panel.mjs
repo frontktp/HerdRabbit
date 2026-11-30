@@ -410,7 +410,8 @@ function parseOpencodePanel(screen) {
 // /scoped-models): Esc closes every one.
 const PI_PICKED_RE = /^\s*[→›]\s+\S/u;
 const PI_HINT_RE = /\S\s+·\s+\S/u;
-const PI_SEARCH_RE = /^\s*(?:>|Type to search:)\s*$/u;
+// the search line, empty or with what was typed in it (`> echo`, `Type to search: echo`)
+const PI_SEARCH_RE = /^\s*(?:>|Type to search:)(?:\s.*)?$/u;
 const PI_COUNT_RE = /^\s*\(\d+\/\d+\)\s*$/u;
 // A title longer than this is a sentence, not a title.
 const PI_TITLE_MAX = 60;

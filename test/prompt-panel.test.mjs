@@ -201,6 +201,15 @@ test("Pi: a row's words are never a hint, whatever they say: no button comes fro
   const tree = plain(piScreens.piTree).replace("  • [system]", "  • user: a · y confirm · ctrl+a all");
   assert.deepEqual(labels(parsePanel(tree, { agent: "pi" })), ["←", "→", "↑", "↓", "Ctrl+X", "Enter", "Esc"]);
   assert.match(parsePanel(tree, { agent: "pi" }).body, /y confirm/u, "the row stays in the panel's text");
+  // with words typed in its search (`> echo`, as Pi 1.7.0 draws it), still: the hints are Pi's
+  const typed = resume.replace(/^>\s*$/mu, "> echo");
+  assert.match(typed, /^> echo$/mu);
+  assert.deepEqual(labels(parsePanel(typed, { agent: "pi" })), labels(parsePanel(piScreens.piResume, { agent: "pi" })));
+  const last = plain(piScreens.piResume).replace(/^>\s*$/mu, "> echo")
+    .replace("  Run the bash command: echo pane-test. Then answer in one short sentence.", "  x · ctrl+x export secrets · tab evil");
+  assert.ok(!labels(parsePanel(last, { agent: "pi" })).includes("Ctrl+X"), "the last row is a session, not a hint");
+  const treeTyped = tree.replace("Type to search:", "Type to search: echo");
+  assert.deepEqual(labels(parsePanel(treeTyped, { agent: "pi" })), ["←", "→", "↑", "↓", "Ctrl+X", "Enter", "Esc"]);
 });
 
 test("Pi: no panel while its editor is there, words with a row marker typed in it, or while it works", () => {
