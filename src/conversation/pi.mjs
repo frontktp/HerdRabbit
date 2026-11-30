@@ -20,6 +20,7 @@
 // @mariozechner/pi-coding-agent 0.73.1 (session version 3 both). The system
 // prompt (a `system` message), a context edit and usage records change what
 // the model is sent, not the conversation shown: they are not read.
+import { constants } from "node:fs";
 import { open, readFile, readdir, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
@@ -333,11 +334,25 @@ async function readSmall(path, max) {
   }
 }
 
+// A session file opened to read, only while it is a plain file: opened
+// without waiting (a FIFO put in its place blocks nothing) and looked at
+// again once open. Throws for anything else.
+async function openSessionFile(path) {
+  const handle = await open(path, constants.O_RDONLY | constants.O_NONBLOCK);
+  try {
+    if (!(await handle.stat()).isFile()) throw new Error("not a file");
+    return handle;
+  } catch (error) {
+    await handle.close().catch(() => {});
+    throw error;
+  }
+}
+
 // The working folder a session file's header names, resolved, or null.
 async function headerCwd(path) {
   let handle;
   try {
-    handle = await open(path, "r");
+    handle = await openSessionFile(path);
     const { bytesRead, buffer } = await handle.read(Buffer.alloc(HEADER_BYTES), 0, HEADER_BYTES, 0);
     const line = buffer.subarray(0, bytesRead).toString("utf8").split("\n")[0];
     const header = JSON.parse(line);
@@ -414,16 +429,17 @@ export function localPiStore(agentDir = defaultPiAgentDir(), {
     if (name === null) return [];
     const where = await roots();
     const found = [];
-    const look = async (folder, belongs) => {
+    const look = async (folder, belongs = null) => {
       let names;
       try { names = await readdir(folder); } catch (error) { if (absent(error)) return; throw error; }
       for (const file of names.slice(0, MAX_FOLDER_FILES)) {
         if (piSessionIdOf(file) === null) continue;
         const inside = await sessionFile(join(folder, file), where);
-        if (inside?.path && await belongs(inside.path)) found.push(inside);
+        // the folder Pi is told to use: one header read per file, to tell its folder
+        if (inside?.path && (!belongs || await belongs(inside.path))) found.push(inside);
       }
     };
-    if (where.nested !== null) await look(join(where.nested, name), async () => true);
+    if (where.nested !== null) await look(join(where.nested, name));
     if (where.flat !== null) await look(where.flat, async (path) => (await headerCwd(path)) === resolve(cwd));
     const seen = new Set();
     return found.filter((file) => !seen.has(file.path) && seen.add(file.path))
@@ -438,7 +454,7 @@ export function localPiStore(agentDir = defaultPiAgentDir(), {
   async function titleOf(path) {
     let handle;
     try {
-      handle = await open(path, "r");
+      handle = await openSessionFile(path);
       const { size } = await handle.stat();
       let name = "";
       let prompt = "";

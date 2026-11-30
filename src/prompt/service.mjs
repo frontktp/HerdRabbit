@@ -1,9 +1,9 @@
 // A pane's prompt card: read off its screen (any status for Claude, Codex, Kiro
 // and OpenCode panes, whose readers insist on the menu itself being on screen;
-// the generic fallback, the only prompt card an Antigravity (agy) pane gets,
-// only while herdr reports the agent blocked), or the panel card for a panel
-// the agent's own `/` command opened (panel.mjs: any status, agy's panes
-// too), answered by keys sent to the pane,
+// the generic fallback, the only prompt card an Antigravity (agy) or Pi pane
+// gets, only while herdr reports the agent blocked), or the panel card for a
+// panel the agent's own `/` command opened (panel.mjs: any status, agy's and
+// Pi's panes too), answered by keys sent to the pane,
 // and announced to the pages that watch the pane when it appears, changes or
 // goes. An OpenCode pane has a card only while it runs a version its reader was
 // checked against (SUPPORTED_OPENCODE_TUI).

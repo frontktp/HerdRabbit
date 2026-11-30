@@ -193,6 +193,16 @@ test("Pi: its selectors are panels, read where its editor sits, with ↑ ↓ Ent
   assert.equal(thinking.id, parsePanel(plain(piScreens.piThinking).replace("→ ✓ medium", "  ✓ medium").replace("    high ", "→   high "), { agent: "pi" }).id);
 });
 
+test("Pi: a row's words are never a hint, whatever they say: no button comes from them", () => {
+  // a session's title in /resume, and a tree entry, written like Pi's hints
+  const resume = plain(piScreens.piResume).replace("  Run the bash command: echo pane-test. Then answer in one short sentence.", "  x · y confirm · ctrl+x open · ctrl+d delete");
+  assert.match(resume, /y confirm/u);
+  assert.deepEqual(labels(parsePanel(resume, { agent: "pi" })), labels(parsePanel(piScreens.piResume, { agent: "pi" })));
+  const tree = plain(piScreens.piTree).replace("  • [system]", "  • user: a · y confirm · ctrl+a all");
+  assert.deepEqual(labels(parsePanel(tree, { agent: "pi" })), ["←", "→", "↑", "↓", "Ctrl+X", "Enter", "Esc"]);
+  assert.match(parsePanel(tree, { agent: "pi" }).body, /y confirm/u, "the row stays in the panel's text");
+});
+
 test("Pi: no panel while its editor is there, words with a row marker typed in it, or while it works", () => {
   for (const name of ["piIdle", "piDraft", "piWorking"]) {
     assert.equal(parsePanel(piScreens[name], { agent: "pi" }), null, name);

@@ -412,6 +412,8 @@ const PI_PICKED_RE = /^\s*[→›]\s+\S/u;
 const PI_HINT_RE = /\S\s+·\s+\S/u;
 const PI_SEARCH_RE = /^\s*(?:>|Type to search:)\s*$/u;
 const PI_COUNT_RE = /^\s*\(\d+\/\d+\)\s*$/u;
+// A title longer than this is a sentence, not a title.
+const PI_TITLE_MAX = 60;
 // A header one rule above the rows has at most this many lines.
 const PI_HEADER_LINES = 6;
 // The footer under the last rule: its folder and its model.
@@ -429,14 +431,21 @@ function piSelector(lines) {
   const before = lines.slice(0, above).findLastIndex(isRule);
   const header = before >= 0 && above - before - 1 <= PI_HEADER_LINES && lines.slice(before + 1, above).some((line) => PI_HINT_RE.test(line) || PI_SEARCH_RE.test(line))
     ? lines.slice(before + 1, above) : [];
-  const all = [...header, ...rows];
   if (!rows.some((line) => PI_PICKED_RE.test(line))) return null;
-  if (!all.some((line) => isPiHint(line) || PI_SEARCH_RE.test(line) || PI_COUNT_RE.test(line))) return null;
-  // a header's hint wraps onto the lines up to its search line
-  const hintAt = header.findIndex(isPiHint);
-  const searchAt = header.findIndex((line) => PI_SEARCH_RE.test(line));
-  const hints = new Set(all.filter(isPiHint));
-  if (hintAt >= 0 && searchAt > hintAt) for (const line of header.slice(hintAt, searchAt)) hints.add(line);
+  // The hints are Pi's own lines: those above its search line (/tree's and
+  // /resume's, a hint wrapping onto the lines up to it), else its last line
+  // (/settings', /model's). The rows, below the search line, are the user's
+  // or the model's words (a session's title, a tree's entry), never a hint,
+  // whatever they say: no button comes from them.
+  const lead = [...header, ...rows];
+  const searchAt = lead.findIndex((line) => PI_SEARCH_RE.test(line));
+  const hints = new Set();
+  const hintAt = searchAt > 0 ? lead.slice(0, searchAt).findIndex(isPiHint) : -1;
+  if (hintAt >= 0) for (const line of lead.slice(hintAt, searchAt)) if (!isBlank(line)) hints.add(line);
+  const last = rows.findLast((line) => !isBlank(line));
+  if (hints.size === 0 && last !== undefined && isPiHint(last)) hints.add(last);
+  const all = [...header, ...rows];
+  if (hints.size === 0 && !all.some((line) => PI_SEARCH_RE.test(line) || PI_COUNT_RE.test(line))) return null;
   return { header, rows, hints };
 }
 
@@ -450,7 +459,7 @@ function parsePiPanel(screen) {
   // the title: a short first line that is no row, search or hint
   const first = all.find((line) => !isBlank(line)) ?? "";
   const named = first.trim().split(/\s{2,}/u)[0];
-  const title = !PI_PICKED_RE.test(first) && !PI_SEARCH_RE.test(first) && !found.hints.has(first) && named.length <= 60 ? named : null;
+  const title = !PI_PICKED_RE.test(first) && !PI_SEARCH_RE.test(first) && !found.hints.has(first) && named.length <= PI_TITLE_MAX ? named : null;
   const hints = [...found.hints].map((line) => line.trim());
   const body = bodyOf(all.filter((line) => line !== first || title === null)
     .filter((line) => !PI_SEARCH_RE.test(line) && !found.hints.has(line)));
