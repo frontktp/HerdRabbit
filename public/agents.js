@@ -9,9 +9,9 @@
 //   marks    the program names (prefixes) that wear this agent's mark
 //   chat     the server reads its conversation, so the Chat lens is offered
 //   card     its pane is asked for a prompt card whatever herdr says it is doing
-//            (any other agent only while blocked; agy has no reader of its own:
-//            its prompt cards are the fallback while blocked, and its `/`
-//            panels are panel cards whatever its status)
+//            (any other agent only while blocked; agy and Pi have no reader
+//            of their own: their prompt cards are the fallback while blocked,
+//            and their `/` panels are panel cards whatever their status)
 //   slash    its `/` commands are listed in the composer
 //   stop     Chat offers a Stop button: Esc interrupts it (one Esc for Kiro
 //            CLI 2.35.1 and Antigravity CLI 1.4.10 too, checked 2026-10-30,
@@ -28,8 +28,9 @@ export const AGENTS = Object.freeze([
   { name: "opencode", label: "OpenCode", marks: ["opencode"], chat: true, card: true, slash: true, stop: true },
   { name: "kiro", label: "Kiro", marks: ["kiro"], chat: true, card: true, slash: true, stop: true },
   { name: "agy", label: "Antigravity", marks: ["agy", "antigravity"], chat: true, card: true, slash: true, stop: true },
-  // Pi asks nothing before it runs a tool: no prompt card of its own
-  { name: "pi", label: "Pi", marks: ["pi"], chat: true, slash: true, stop: true },
+  // Pi asks nothing before it runs a tool: its cards are its selectors'
+  // panel cards (/settings, /model, /tree, /resume) and the fallback
+  { name: "pi", label: "Pi", marks: ["pi"], chat: true, card: true, slash: true, stop: true },
   { name: "cursor", product: "Cursor Agent", marks: ["cursor"] },
 ].map((agent) => Object.freeze(agent)));
 

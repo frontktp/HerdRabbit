@@ -20,9 +20,9 @@
 // @mariozechner/pi-coding-agent 0.73.1 (session version 3 both). The system
 // prompt (a `system` message), a context edit and usage records change what
 // the model is sent, not the conversation shown: they are not read.
-import { open, readdir, realpath, stat } from "node:fs/promises";
+import { open, readFile, readdir, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { TOOL_ID, record, setToolOutput, toolInputFields } from "./pages.mjs";
 
 const string = (value) => (typeof value === "string" ? value : "");
@@ -38,12 +38,29 @@ export function piSessionIdOf(path) {
   return match ? match[1] : null;
 }
 
-// Where this server's own Pi keeps its files: `$PI_CODING_AGENT_DIR` (a
-// leading `~/` is the home folder, as Pi reads it), else `~/.pi/agent`.
+// A path as Pi reads one: a leading `~` (alone, or `~/`) is the home folder.
+const expandHome = (value, home) => (value === "~" ? home : value.startsWith("~/") ? home + value.slice(1) : value);
+
+// Where this server's own Pi keeps its files: `$PI_CODING_AGENT_DIR`, else `~/.pi/agent`.
 export function defaultPiAgentDir(environment = process.env, home = homedir()) {
-  const configured = string(environment.PI_CODING_AGENT_DIR);
-  const expanded = configured === "~" ? home : configured.startsWith("~/") ? home + configured.slice(1) : configured;
+  const expanded = expandHome(string(environment.PI_CODING_AGENT_DIR), home);
   return expanded && isAbsolute(expanded) ? expanded : join(home, ".pi", "agent");
+}
+
+// The folder Pi is told to keep its sessions in instead of `<agent
+// dir>/sessions`, as Pi 1.7.0 picks it after its `--session-dir` flag: the
+// server's `$PI_CODING_AGENT_SESSION_DIR`, else `sessionDir` of Pi's global
+// settings (`settingsText`, its settings.json); null for none. A project's
+// `.pi/settings.json` is not read: a project's file could name any folder.
+// Pi keeps every session there, of whatever folder, each naming its folder
+// in its header.
+export function piSessionDirOf(environment = process.env, home = homedir(), settingsText = null) {
+  const fromEnv = expandHome(string(environment.PI_CODING_AGENT_SESSION_DIR).trim(), home);
+  if (fromEnv) return isAbsolute(fromEnv) ? resolve(fromEnv) : null;
+  let settings = null;
+  try { settings = JSON.parse(string(settingsText)); } catch { return null; }
+  const configured = expandHome(string(settings?.sessionDir).trim(), home);
+  return configured && isAbsolute(configured) ? resolve(configured) : null;
 }
 
 // The folder Pi keeps a working folder's sessions in, under its sessions folder.
@@ -292,6 +309,9 @@ export const PI_TRANSCRIPT = Object.freeze({
 
 // How many files of a folder are looked at, at most.
 const MAX_FOLDER_FILES = 2048;
+// Pi's settings.json larger than this is not read; nor a session header line.
+const MAX_SETTINGS_BYTES = 256 * 1024;
+const HEADER_BYTES = 16 * 1024;
 // A session's title is looked for in its first TITLE_SCAN_BYTES, read
 // TITLE_CHUNK_BYTES at a time, and a later name in its last TITLE_TAIL_BYTES.
 const TITLE_SCAN_BYTES = 2 * 1024 * 1024;
@@ -303,35 +323,81 @@ function absent(error) {
   return error?.code === "ENOENT" || error?.code === "ENOTDIR";
 }
 
-// This machine's Pi sessions, under `<agent dir>/sessions`.
+// A small file's text, or null when it is not there or too large.
+async function readSmall(path, max) {
+  try {
+    const info = await stat(path);
+    return info.isFile() && info.size <= max ? await readFile(path, "utf8") : null;
+  } catch {
+    return null;
+  }
+}
+
+// The working folder a session file's header names, resolved, or null.
+async function headerCwd(path) {
+  let handle;
+  try {
+    handle = await open(path, "r");
+    const { bytesRead, buffer } = await handle.read(Buffer.alloc(HEADER_BYTES), 0, HEADER_BYTES, 0);
+    const line = buffer.subarray(0, bytesRead).toString("utf8").split("\n")[0];
+    const header = JSON.parse(line);
+    return header?.type === "session" && typeof header.cwd === "string" && isAbsolute(header.cwd) ? resolve(header.cwd) : null;
+  } catch {
+    return null;
+  } finally {
+    await handle?.close().catch(() => {});
+  }
+}
+
+// This machine's Pi sessions: under `<agent dir>/sessions`, a folder per
+// working folder, and in the session folder Pi is told to use instead
+// (piSessionDirOf), all of them in it.
 //   locate({ path, cwd })  -> { session, path, mtimeMs } | null: the file herdr
-//                             reports (only one inside the sessions folder),
-//                             else the newest of the pane's folder
+//                             reports (only one inside those folders), else
+//                             the newest of the pane's folder
 //   recent(cwd, limit)     -> the folder's sessions, newest first:
 //                             { id, title, updatedAt }; one with no
 //                             title (nothing said in it) is left out
-export function localPiStore(agentDir = defaultPiAgentDir()) {
+// `sessionDir`: the session folder Pi is told to use, or a function that
+// reads it again on each call (Pi's settings may change).
+export function localPiStore(agentDir = defaultPiAgentDir(), {
+  sessionDir = async () => piSessionDirOf(process.env, homedir(), await readSmall(join(agentDir, "settings.json"), MAX_SETTINGS_BYTES)),
+} = {}) {
   const sessions = join(agentDir, "sessions");
 
-  // A path inside the sessions folder that names a session file: its real
-  // path with its stats, `{ unwritten: true }` while Pi has not written it
-  // (Pi names its file as it starts and writes it with the first answer),
-  // null for anything else.
-  async function sessionFile(path) {
+  // The folders a session file may be in, as real paths: the sessions folder
+  // (a file in a folder of it) and the folder Pi is told to use (a file in
+  // it), each null when there is none.
+  async function roots() {
+    const real = async (path) => {
+      if (typeof path !== "string" || !isAbsolute(path)) return null;
+      try { return await realpath(path); } catch (error) { if (absent(error)) return null; throw error; }
+    };
+    const custom = typeof sessionDir === "function" ? await sessionDir() : sessionDir;
+    return { nested: await real(sessions), flat: await real(custom) };
+  }
+
+  // A path inside those folders that names a session file: its real path
+  // with its stats, `{ unwritten: true }` while Pi has not written it (Pi
+  // names its file as it starts and writes it with the first answer), null
+  // for anything else.
+  async function sessionFile(path, where = null) {
     if (typeof path !== "string" || !isAbsolute(path) || path.length > 4096 || piSessionIdOf(path) === null) return null;
-    let root;
-    try { root = await realpath(sessions); } catch (error) { if (absent(error)) return null; throw error; }
+    const { nested, flat } = where ?? await roots();
+    if (nested === null && flat === null) return null;
+    const inside = (real) => (nested !== null && real.startsWith(`${nested}${sep}`)) || (flat !== null && dirname(real) === flat);
     try {
       const real = await realpath(path);
-      if (!real.startsWith(`${root}${sep}`) || piSessionIdOf(real) === null) return null;
+      if (!inside(real) || piSessionIdOf(real) === null) return null;
       const info = await stat(real);
       return info.isFile() ? { path: real, mtimeMs: info.mtimeMs } : null;
     } catch (error) {
       if (!absent(error)) throw error;
-      // not there yet: only a file of a folder inside the sessions folder will be read
+      // not there yet: only a file of a folder of the sessions folder, or of
+      // the folder Pi is told to use, will be read
       try {
         const folder = await realpath(dirname(path));
-        return folder.startsWith(`${root}${sep}`) && dirname(folder) === root ? { unwritten: true } : null;
+        return (nested !== null && dirname(folder) === nested) || folder === flat ? { unwritten: true } : null;
       } catch (missing) {
         if (absent(missing)) return null;
         throw missing;
@@ -339,21 +405,29 @@ export function localPiStore(agentDir = defaultPiAgentDir()) {
     }
   }
 
-  // The session files of a working folder, newest written first: each held
-  // to the sessions folder as a reported one is (a link leading out is left out).
+  // The session files of a working folder, newest written first: those of
+  // its folder in the sessions folder, and those of the folder Pi is told to
+  // use whose header names it. Each is held to those folders as a reported
+  // one is (a link leading out is left out).
   async function filesOf(cwd) {
     const name = piFolderName(cwd);
     if (name === null) return [];
-    const folder = join(sessions, name);
-    let names;
-    try { names = await readdir(folder); } catch (error) { if (absent(error)) return []; throw error; }
+    const where = await roots();
     const found = [];
-    for (const file of names.slice(0, MAX_FOLDER_FILES)) {
-      if (piSessionIdOf(file) === null) continue;
-      const inside = await sessionFile(join(folder, file));
-      if (inside?.path) found.push(inside);
-    }
-    return found.sort((a, b) => b.mtimeMs - a.mtimeMs || (a.path < b.path ? 1 : -1));
+    const look = async (folder, belongs) => {
+      let names;
+      try { names = await readdir(folder); } catch (error) { if (absent(error)) return; throw error; }
+      for (const file of names.slice(0, MAX_FOLDER_FILES)) {
+        if (piSessionIdOf(file) === null) continue;
+        const inside = await sessionFile(join(folder, file), where);
+        if (inside?.path && await belongs(inside.path)) found.push(inside);
+      }
+    };
+    if (where.nested !== null) await look(join(where.nested, name), async () => true);
+    if (where.flat !== null) await look(where.flat, async (path) => (await headerCwd(path)) === resolve(cwd));
+    const seen = new Set();
+    return found.filter((file) => !seen.has(file.path) && seen.add(file.path))
+      .sort((a, b) => b.mtimeMs - a.mtimeMs || (a.path < b.path ? 1 : -1));
   }
 
   // A session's title: the name `/name` last gave it, else its first prompt.

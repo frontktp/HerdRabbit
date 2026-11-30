@@ -24,6 +24,7 @@ import {
   parsePiMetadata,
   parsePiTurns,
   piFolderName,
+  piSessionDirOf,
   piSessionIdOf,
 } from "../src/conversation/pi.mjs";
 import { ConversationService } from "../src/conversation/service.mjs";
@@ -272,4 +273,60 @@ test("a folder's Pi sessions are listed newest first by their name or first prom
   ]);
   assert.equal(resumeCommand("pi", SESSION_A), `pi --session ${SESSION_A}`);
   assert.equal(resumeCommand("pi", "; rm -rf /"), null);
+});
+
+test("the session folder Pi is told to use: the server's PI_CODING_AGENT_SESSION_DIR, else sessionDir of Pi's global settings", () => {
+  assert.equal(piSessionDirOf({ PI_CODING_AGENT_SESSION_DIR: "/data/pi-sessions" }, "/home/u", JSON.stringify({ sessionDir: "/elsewhere" })), "/data/pi-sessions");
+  assert.equal(piSessionDirOf({ PI_CODING_AGENT_SESSION_DIR: "~/s" }, "/home/u", null), "/home/u/s");
+  assert.equal(piSessionDirOf({}, "/home/u", JSON.stringify({ sessionDir: "~/pi-sessions/" })), "/home/u/pi-sessions");
+  assert.equal(piSessionDirOf({}, "/home/u", JSON.stringify({ sessionDir: "relative" })), null);
+  assert.equal(piSessionDirOf({ PI_CODING_AGENT_SESSION_DIR: "relative" }, "/home/u", JSON.stringify({ sessionDir: "/elsewhere" })), null);
+  assert.equal(piSessionDirOf({}, "/home/u", "{ torn"), null);
+  assert.equal(piSessionDirOf({}, "/home/u", null), null);
+});
+
+test("a session folder Pi is told to use holds every folder's sessions: a pane's are those whose header names its folder", async (context) => {
+  forgetConversationState();
+  const { agentDir, write } = await piHome(context);
+  const custom = await mkdtemp(join(tmpdir(), "herdrabbit-pi-sessions-"));
+  context.after(() => rm(custom, { recursive: true, force: true }));
+  const inCustom = async (session, cwd, text, mtimeSeconds) => {
+    const path = join(custom, fileName(session));
+    await writeFile(path, text);
+    await utimes(path, mtimeSeconds, mtimeSeconds);
+    return path;
+  };
+  const SESSION_C = "01a22a01-cccc-7383-b474-39283ac9e265";
+  const mine = await inCustom(SESSION_A, "/work/app", session(SESSION_A, [user("in the custom folder")], "/work/app"), 3_000);
+  await inCustom(SESSION_B, "/work/other", session(SESSION_B, [user("another folder's")], "/work/other"), 4_000);
+  // the sessions folder's own still count
+  await write("/work/app", SESSION_C, session(SESSION_C, [user("in the sessions folder")]), 2_000);
+  const store = localPiStore(agentDir, { sessionDir: custom });
+  assert.equal((await store.locate({ cwd: "/work/app" })).path, mine);
+  assert.deepEqual((await store.recent("/work/app", 5)).map((item) => item.title), ["in the custom folder", "in the sessions folder"]);
+  assert.deepEqual((await store.recent("/work/other", 5)).map((item) => item.title), ["another folder's"]);
+  // a reported file there is read, and one Pi has not written yet waits, empty
+  assert.equal((await store.locate({ path: mine })).session, SESSION_A);
+  assert.deepEqual(await store.locate({ path: join(custom, fileName(SESSION_C, "2026-11-30T09-00-00-000Z")) }), { session: SESSION_C, path: null, mtimeMs: null });
+  // only directly in it: not in a folder below it, nor through a link out of it
+  await mkdir(join(custom, "below"));
+  const below = join(custom, "below", fileName(SESSION_C));
+  await writeFile(below, session(SESSION_C, [user("below")], "/work/app"));
+  assert.equal(await store.locate({ path: below }), null);
+  const outside = await mkdtemp(join(tmpdir(), "herdrabbit-pi-outside-"));
+  context.after(() => rm(outside, { recursive: true, force: true }));
+  const stray = join(outside, fileName(SESSION_C, "2026-11-30T08-00-00-000Z"));
+  await writeFile(stray, session(SESSION_C, [user("secret")], "/work/app"));
+  const link = join(custom, fileName(SESSION_C, "2026-11-30T08-00-00-000Z"));
+  await symlink(stray, link);
+  assert.equal(await store.locate({ path: link }), null);
+  assert.ok(!(await store.recent("/work/app", 5)).some((item) => item.title === "secret"));
+  // without the setting, the custom folder is nothing to read
+  assert.equal(await localPiStore(agentDir, { sessionDir: null }).locate({ path: mine }), null);
+  // read again on each call: Pi's settings may name it later
+  let named = null;
+  const later = localPiStore(agentDir, { sessionDir: async () => named });
+  assert.equal(await later.locate({ path: mine }), null);
+  named = custom;
+  assert.equal((await later.locate({ path: mine })).session, SESSION_A);
 });
