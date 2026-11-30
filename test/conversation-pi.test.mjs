@@ -120,6 +120,12 @@ test("a branch's tool calls read as Claude's: output folded in, a failed one mar
   assert.deepEqual(failed, { kind: "text", text: "Error: rate limited" });
 });
 
+test("a torn last line, while Pi is still writing it, is left out until it is whole", () => {
+  const whole = session(SESSION_A, [user("hello"), answer("hi there")]);
+  const torn = `${whole}{"type":"message","id":"zz","parentId":"e0000001","message":{"role":"assistant","content":[{"type":"te`;
+  assert.deepEqual(texts(parsePiTurns(torn).turns), ["hello", "hi there"]);
+});
+
 test("a user's image and words both show; the system prompt, a context edit and usage records are not the conversation", () => {
   const text = jsonl([
     { type: "session", version: 3, id: SESSION_A, cwd: "/w" },
@@ -181,6 +187,15 @@ test("the store finds the file herdr reports only inside Pi's sessions folder, e
   const link = join(agentDir, "sessions", piFolderName("/work/app"), fileName(SESSION_B, "2026-11-30T02-00-00-000Z"));
   await symlink(stray, link);
   assert.equal(await store.locate({ path: link }), null);
+  // ... and the folder's newest, with nothing reported, is never such a link either
+  const linkedOnly = join(agentDir, "sessions", piFolderName("/work/linked"));
+  await mkdir(linkedOnly, { recursive: true });
+  await symlink(stray, join(linkedOnly, fileName(SESSION_A)));
+  assert.equal(await store.locate({ cwd: "/work/linked" }), null);
+  assert.deepEqual(await store.recent("/work/linked", 5), []);
+  // a session folder that is itself a link out of the sessions folder
+  await symlink(outside, join(agentDir, "sessions", piFolderName("/work/away")));
+  assert.equal(await store.locate({ cwd: "/work/away" }), null);
   // nor a file whose name is not a session file's
   assert.equal(await store.locate({ path: join(agentDir, "sessions", piFolderName("/work/app"), "notes.jsonl") }), null);
   // the file herdr reports as Pi starts, before Pi writes it: that session, nothing to read yet

@@ -14,7 +14,8 @@
 //            panels are panel cards whatever its status)
 //   slash    its `/` commands are listed in the composer
 //   stop     Chat offers a Stop button: Esc interrupts it (one Esc for Kiro
-//            CLI 2.35.1 and Antigravity CLI 1.4.10 too, checked 2026-10-30)
+//            CLI 2.35.1 and Antigravity CLI 1.4.10 too, checked 2026-10-30,
+//            and for Pi 1.7.0, checked 2026-11-30)
 //
 // The order is the order these are listed in. The mark a pane wears when the
 // names it carries disagree is MARK_PRIORITY's, not this order's. The drawing

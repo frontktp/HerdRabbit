@@ -30,7 +30,7 @@ const string = (value) => (typeof value === "string" ? value : "");
 // A session's id: the uuid Pi names its file with (a v7 uuid, lower case).
 export const PI_SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 // A session file's name: Pi's ISO time with `:` and `.` made `-`, then the id.
-const SESSION_FILE = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z_([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/u;
+const SESSION_FILE = new RegExp(`^\\d{4}-\\d{2}-\\d{2}T\\d{2}-\\d{2}-\\d{2}-\\d{3}Z_(${PI_SESSION_ID.source.slice(1, -1)})\\.jsonl$`, "u");
 
 // The session id a session file's name carries, or null.
 export function piSessionIdOf(path) {
@@ -79,6 +79,11 @@ function shownInput(name, args) {
 function toolSummary(name, input) {
   const first = input.command ?? input.file_path ?? input.path ?? input.pattern ?? input.query ?? input.url;
   return typeof first === "string" ? first.replace(/\s+/gu, " ").trim().slice(0, 120) : name;
+}
+
+// A tool call as the chat shows it, its output still to come.
+function toolPart(id, name, input) {
+  return { kind: "tool", id, name, summary: toolSummary(name, input), ...toolInputFields(JSON.stringify(input, null, 2)), output: "" };
 }
 
 // The words of a message's content: a string, or its text blocks joined.
@@ -131,6 +136,11 @@ export function parsePiTurns(text) {
     turns.push(turn);
     return turn;
   };
+  // words an extension shows in Pi's own view, as the agent's
+  const shown = (ts, content) => {
+    const said = words(content).trim();
+    if (said) assistantTurn(ts).parts.push({ kind: "text", text: said });
+  };
   for (const entry of piBranch(entriesOf(text))) {
     const ts = typeof entry.timestamp === "string" ? entry.timestamp : null;
     if (entry.type === "compaction" || entry.type === "branch_summary") {
@@ -138,9 +148,7 @@ export function parsePiTurns(text) {
       continue;
     }
     if (entry.type === "custom_message") {
-      if (entry.display !== true) continue;
-      const said = words(entry.content).trim();
-      if (said) assistantTurn(ts).parts.push({ kind: "text", text: said });
+      if (entry.display === true) shown(ts, entry.content);
       continue;
     }
     if (entry.type !== "message") continue;
@@ -171,7 +179,7 @@ export function parsePiTurns(text) {
           const name = string(block.name) || "tool";
           const input = shownInput(name, record(block.arguments));
           const id = typeof block.id === "string" && TOOL_ID.test(block.id) ? block.id : null;
-          const part = { kind: "tool", id, name, summary: toolSummary(name, input), ...toolInputFields(JSON.stringify(input, null, 2)), output: "" };
+          const part = toolPart(id, name, input);
           turn.parts.push(part);
           if (typeof block.id === "string") pending.set(block.id, part);
         }
@@ -190,17 +198,13 @@ export function parsePiTurns(text) {
       continue;
     }
     if (role === "bashExecution") {
-      const command = string(message.command);
-      const part = { kind: "tool", id: null, name: "bash", summary: toolSummary("bash", { command }), ...toolInputFields(JSON.stringify({ command }, null, 2)), output: "" };
+      const part = toolPart(null, "bash", { command: string(message.command) });
       setToolOutput(part, string(message.output));
       if (Number.isInteger(message.exitCode) && message.exitCode !== 0) part.error = true;
       assistantTurn(ts).parts.push(part);
       continue;
     }
-    if (role === "custom" && message.display === true) {
-      const said = words(message.content).trim();
-      if (said) assistantTurn(ts).parts.push({ kind: "text", text: said });
-    }
+    if (role === "custom" && message.display === true) shown(ts, message.content);
     // branchSummary and compactionSummary messages live in the entries above
   }
   return { turns: turns.filter((turn) => turn.parts.length > 0) };
@@ -335,7 +339,8 @@ export function localPiStore(agentDir = defaultPiAgentDir()) {
     }
   }
 
-  // The session files of a working folder, newest written first.
+  // The session files of a working folder, newest written first: each held
+  // to the sessions folder as a reported one is (a link leading out is left out).
   async function filesOf(cwd) {
     const name = piFolderName(cwd);
     if (name === null) return [];
@@ -345,12 +350,8 @@ export function localPiStore(agentDir = defaultPiAgentDir()) {
     const found = [];
     for (const file of names.slice(0, MAX_FOLDER_FILES)) {
       if (piSessionIdOf(file) === null) continue;
-      try {
-        const info = await stat(join(folder, file));
-        if (info.isFile()) found.push({ path: join(folder, file), mtimeMs: info.mtimeMs });
-      } catch (error) {
-        if (!absent(error)) throw error;
-      }
+      const inside = await sessionFile(join(folder, file));
+      if (inside?.path) found.push(inside);
     }
     return found.sort((a, b) => b.mtimeMs - a.mtimeMs || (a.path < b.path ? 1 : -1));
   }
@@ -367,6 +368,7 @@ export function localPiStore(agentDir = defaultPiAgentDir()) {
       const { size } = await handle.stat();
       let name = "";
       let prompt = "";
+      // a line that can name the session or hold its first prompt; a torn one holds nothing
       const look = (line) => {
         if (!line.includes(SESSION_INFO_MARK) && (prompt || !line.includes(USER_MARK))) return;
         let entry;
@@ -374,7 +376,9 @@ export function localPiStore(agentDir = defaultPiAgentDir()) {
         if (entry?.type === "session_info" && string(entry.name).trim()) name = string(entry.name);
         if (!prompt && entry?.type === "message" && record(entry.message).role === "user") prompt = words(record(entry.message).content);
       };
-      // the start, line by line; a line longer than a chunk is passed over
+      // the start, line by line. `carry` is the line not yet ended; one that
+      // grows past a chunk is dropped and `skipping` passes over its rest, up
+      // to its newline, so no line larger than a chunk is ever parsed
       let carry = Buffer.alloc(0);
       let skipping = false;
       for (let offset = 0; offset < Math.min(size, TITLE_SCAN_BYTES) && !prompt;) {
@@ -396,13 +400,12 @@ export function localPiStore(agentDir = defaultPiAgentDir()) {
       if (size > TITLE_CHUNK_BYTES) {
         const start = Math.max(0, size - TITLE_TAIL_BYTES);
         const { bytesRead, buffer } = await handle.read(Buffer.alloc(size - start), 0, size - start, start);
-        const lines = buffer.subarray(0, bytesRead).toString("utf8").split("\n").slice(start > 0 ? 1 : 0);
-        for (const line of lines) {
-          if (!line.includes('"session_info"')) continue;
-          try {
-            const entry = JSON.parse(line);
-            if (entry?.type === "session_info" && string(entry.name).trim()) name = string(entry.name);
-          } catch { /* a torn line names nothing */ }
+        let tail = buffer.subarray(0, bytesRead);
+        // the first line read is cut short unless the read starts the file
+        if (start > 0) tail = tail.subarray(tail.indexOf(0x0a) + 1);
+        for (let newline = tail.indexOf(0x0a); newline !== -1; newline = tail.indexOf(0x0a)) {
+          look(tail.subarray(0, newline));
+          tail = tail.subarray(newline + 1);
         }
       }
       return name || prompt;
@@ -414,8 +417,6 @@ export function localPiStore(agentDir = defaultPiAgentDir()) {
   }
 
   return {
-    key: `pi:${agentDir}`,
-    sessionsDir: sessions,
     async locate({ path = null, cwd = null } = {}) {
       const reported = await sessionFile(path);
       if (reported?.unwritten) return { session: piSessionIdOf(path), path: null, mtimeMs: null };

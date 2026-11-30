@@ -16,6 +16,7 @@ import { homedir } from "node:os";
 import { posix } from "node:path";
 import { agentExecutable } from "./agent-commands.mjs";
 import { COMMAND_NAME, commandLine } from "./command-names.mjs";
+import { defaultPiAgentDir } from "./conversation/pi.mjs";
 import { paneAgentName } from "./pane-agent.mjs";
 import { defaultProtectedPaths } from "./protected-paths.mjs";
 
@@ -588,9 +589,7 @@ export class SlashCommandCatalog {
     this.codexDir = posix.resolve(env.CODEX_HOME || posix.join(home, ".codex"));
     this.kiroDir = posix.resolve(env.KIRO_CONFIG_DIR && env.KIRO_CONFIG_DIR.startsWith("/") ? env.KIRO_CONFIG_DIR : posix.join(home, ".kiro"));
     this.agyDir = posix.resolve(home, ".gemini", "config");
-    // Pi's agent folder, as Pi reads PI_CODING_AGENT_DIR (a leading `~/` is the home folder)
-    const piDir = typeof env.PI_CODING_AGENT_DIR === "string" ? env.PI_CODING_AGENT_DIR.replace(/^~(?=\/|$)/u, home) : "";
-    this.piDir = posix.resolve(piDir.startsWith("/") ? piDir : posix.join(home, ".pi", "agent"));
+    this.piDir = posix.resolve(defaultPiAgentDir(env, home));
     this.env = env;
     this.guard = guard;
     this.ttlMs = ttlMs;
@@ -851,6 +850,7 @@ export class SlashCommandCatalog {
           const fallback = head === null && directory !== root ? posix.basename(directory) : "";
           const skill = head === null ? fallback : parseFrontmatter(head).fields.name ?? "";
           const command = `${prefix}${skill}`;
+          // a nameless skill is no command, even with a prefix (`skill:` alone)
           if (!skill || !isCommandName(command) || skip.has(command)) continue;
           skip.add(command);
           this.#add(scan, command, head === null ? "" : parseFrontmatter(head).fields.description ?? "", source);
