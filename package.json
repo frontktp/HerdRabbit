@@ -1,6 +1,6 @@
 {
   "name": "herd-rabbit",
-  "version": "1.4.65",
+  "version": "1.4.66",
   "private": true,
   "type": "module",
   "description": "A personal PWA for controlling local and SSH-connected Herdr sessions",
