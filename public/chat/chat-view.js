@@ -1,5 +1,5 @@
 // The Chat lens: an agent pane's conversation (Claude Code's, Codex's,
-// OpenCode's, Kiro CLI's or Antigravity's) drawn as turns, beside the pane's
+// OpenCode's, Kiro CLI's, Antigravity's or Pi's) drawn as turns, beside the pane's
 // terminal in the same place. Switching lenses only shows one and hides
 // the other: the terminal stays attached, and the chat keeps what it read.
 //

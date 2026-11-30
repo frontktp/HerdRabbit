@@ -27,13 +27,15 @@ export const AGENTS = Object.freeze([
   { name: "opencode", label: "OpenCode", marks: ["opencode"], chat: true, card: true, slash: true, stop: true },
   { name: "kiro", label: "Kiro", marks: ["kiro"], chat: true, card: true, slash: true, stop: true },
   { name: "agy", label: "Antigravity", marks: ["agy", "antigravity"], chat: true, card: true, slash: true, stop: true },
+  // Pi asks nothing before it runs a tool: no prompt card of its own
+  { name: "pi", label: "Pi", marks: ["pi"], chat: true, slash: true, stop: true },
   { name: "cursor", product: "Cursor Agent", marks: ["cursor"] },
 ].map((agent) => Object.freeze(agent)));
 
 // Which agent's mark a pane wears when the names it carries name more than one
 // (a session another agent left behind can name a different agent than the
 // pane's): the first of these.
-export const MARK_PRIORITY = Object.freeze(["claude", "codex", "agy", "opencode", "cursor", "kiro"]);
+export const MARK_PRIORITY = Object.freeze(["claude", "codex", "agy", "opencode", "cursor", "kiro", "pi"]);
 
 // The names of the agents with a feature, in the table's order.
 export function agentNamesWith(feature) {

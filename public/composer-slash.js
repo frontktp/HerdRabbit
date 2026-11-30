@@ -1,6 +1,6 @@
 // `/` commands in the composer. Typed at the very start of the text, a `/`
 // offers the commands the selected pane's agent takes -- Claude Code's,
-// Codex's, OpenCode's, Kiro's or Antigravity's own, and the skills, commands
+// Codex's, OpenCode's, Kiro's, Antigravity's or Pi's own, and the skills, commands
 // and prompts the user, the project and installed plugins add
 // (GET /api/panes/:id/commands). Picking one puts `/name ` in; nothing is
 // sent.

@@ -2,7 +2,7 @@
 
 English | [한국어](README.ko.md)
 
-HerdRabbit puts your [Herdr](https://herdr.dev/) sessions in a browser on your phone, tablet or another PC. You can watch and type into panes, read agents (Claude Code, Codex, OpenCode, Kiro CLI, Antigravity CLI) as a chat, answer their questions, and get notified when one needs you or finishes. It installs as a PWA.
+HerdRabbit puts your [Herdr](https://herdr.dev/) sessions in a browser on your phone, tablet or another PC. You can watch and type into panes, read agents (Claude Code, Codex, OpenCode, Kiro CLI, Antigravity CLI, Pi) as a chat, answer their questions, and get notified when one needs you or finishes. It installs as a PWA.
 
 > [!IMPORTANT]
 > It is a personal tool: one person reaching their own Herdr sessions. Reach it over Tailscale, never from the public internet.

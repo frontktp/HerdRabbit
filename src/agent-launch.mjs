@@ -10,6 +10,7 @@ export const AGENT_COMMANDS = Object.freeze({
   opencode: "opencode",
   kiro: "kiro-cli",
   agy: "agy",
+  pi: "pi",
   cursor: "cursor-agent",
 });
 
