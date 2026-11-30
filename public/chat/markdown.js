@@ -12,8 +12,8 @@
 // as an HTML string builder. HTML blocks (markdownHtml.ts) are left out: an
 // agent's text keeps them as text.
 
-import { findPaths, isFileName, isQuotablePath, namesPath } from "../path-links.js?v=1.4.63";
-import { previewFor } from "../file-preview.js?v=1.4.63";
+import { findPaths, isFileName, isQuotablePath, namesPath } from "../path-links.js?v=1.4.64";
+import { previewFor } from "../file-preview.js?v=1.4.64";
 
 // ---------------------------------------------------------------------------
 // Escaping and addresses.
