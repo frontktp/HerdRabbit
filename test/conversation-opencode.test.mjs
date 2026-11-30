@@ -310,7 +310,7 @@ test("only the fixed statements run, and none reads the tables that hold secrets
   for (const sql of allowed) {
     assert.doesNotMatch(sql, /SELECT\s+\*/iu, "no statement selects everything");
     const tables = [...sql.matchAll(/\b(?:FROM|JOIN)\s+([a-z_][a-z0-9_]*)/giu)].map((match) => match[1]);
-    for (const table of tables) assert.ok(["session", "message", "part", "event_sequence", "pragma_table_info", "json_each", "session_v2", "session_message"].includes(table), `${table} in ${sql}`);
+    for (const table of tables) assert.ok(["session", "message", "part", "event_sequence", "pragma_table_info", "json_each", "session_v2", "session_message", "session_part"].includes(table), `${table} in ${sql}`);
   }
   const prepared = [];
   const prepare = DatabaseSync.prototype.prepare;
@@ -1072,16 +1072,23 @@ test("the pending question: the newest running question call decides; a too larg
 // OpenCode 2 writes instead; a session the old tables do not hold is read
 // from there alone).
 
-async function worldV2(context, { schema } = {}) {
+async function worldV2(context, { schema, parts = false } = {}) {
   const directory = await temp(context);
   const path = join(directory, "opencode.db");
-  const fixture = opencodeDb(path, { schema, v2: true });
+  const fixture = opencodeDb(path, { schema, v2: true, parts });
   context.after(() => fixture.close());
   return { path, fixture, store: open(context, { path }) };
 }
 
-test("V2: a pane's session is found by id, else the newest top-level of its folder, from the V2 tables", async (context) => {
-  const { path, fixture } = await worldV2(context);
+// Each V2 read twice: with an assistant message's content in its row
+// (OpenCode 2.1 to 2.3), and in session_part rows beside it (OpenCode 2.4).
+function testV2(name, body) {
+  test(`V2: ${name}`, (context) => body(context, {}));
+  test(`V2 (2.4 part rows): ${name}`, (context) => body(context, { parts: true }));
+}
+
+testV2("a pane's session is found by id, else the newest top-level of its folder, from the V2 tables", async (context, layout) => {
+  const { path, fixture } = await worldV2(context, layout);
   fixture.session(SESSION, { directory: "/work/app" });
   fixture.exchange(SESSION, 1);
   fixture.session(OTHER, { directory: "/work/app" });
@@ -1104,8 +1111,8 @@ test("V2: a pane's session is found by id, else the newest top-level of its fold
   assert.deepEqual([empty.turns, empty.cursor], [[], null]);
 });
 
-test("V2: a forked session is an independent conversation, not a subagent", async (context) => {
-  const { path, fixture } = await worldV2(context);
+testV2("a forked session is an independent conversation, not a subagent", async (context, layout) => {
+  const { path, fixture } = await worldV2(context, layout);
   const FORK = "ses_0006AAAAAAAAAAAAAAAAAAAAAA";
   fixture.session(SESSION, { directory: "/work/app" });
   fixture.exchange(SESSION, 1);
@@ -1130,8 +1137,8 @@ test("V2: a forked session is an independent conversation, not a subagent", asyn
   assert.deepEqual(texts((await conversations.page("w1:p1")).turns), ["prompt 2", "answer 2"]);
 });
 
-test("V2: reads text, reasoning, tools, errors and questions as turns", async (context) => {
-  const { path, fixture } = await worldV2(context);
+testV2("reads text, reasoning, tools, errors and questions as turns", async (context, layout) => {
+  const { path, fixture } = await worldV2(context, layout);
   fixture.session(SESSION);
   fixture.message(SESSION, { role: "user" }, [
     { type: "text", text: "fix the parser" },
@@ -1174,8 +1181,8 @@ test("V2: reads text, reasoning, tools, errors and questions as turns", async (c
   assert.deepEqual(await store.toolOutput(SESSION, bash.id), { output: long, size: long.length });
 });
 
-test("V2: pages by message keys, with ETags and a 409 for another history", async (context) => {
-  const { path, fixture } = await worldV2(context);
+testV2("pages by message keys, with ETags and a 409 for another history", async (context, layout) => {
+  const { path, fixture } = await worldV2(context, layout);
   fixture.session(SESSION);
   for (let n = 0; n < 60; n++) fixture.exchange(SESSION, n);
   const store = open(context, { path });
@@ -1196,8 +1203,8 @@ test("V2: pages by message keys, with ETags and a 409 for another history", asyn
   }
 });
 
-test("V2: an undo hides the reverted messages and starts the history over", async (context) => {
-  const { path, fixture } = await worldV2(context);
+testV2("an undo hides the reverted messages and starts the history over", async (context, layout) => {
+  const { path, fixture } = await worldV2(context, layout);
   fixture.session(SESSION);
   // more prompts than a page holds, so the first page does not reach the start
   for (let n = 0; n < 60; n++) fixture.exchange(SESSION, n);
@@ -1214,8 +1221,8 @@ test("V2: an undo hides the reverted messages and starts the history over", asyn
   await assert.rejects(store.page(SESSION, { before: before.cursor }), (error) => error.status === 409);
 });
 
-test("V2: the identity changes with each write to the session, and only then", async (context) => {
-  const { path, fixture } = await worldV2(context);
+testV2("the identity changes with each write to the session, and only then", async (context, layout) => {
+  const { path, fixture } = await worldV2(context, layout);
   fixture.session(SESSION);
   fixture.session(OTHER);
   fixture.exchange(SESSION, 1);
@@ -1230,8 +1237,8 @@ test("V2: the identity changes with each write to the session, and only then", a
   assert.equal(await store.stat("ses_9999AAAAAAAAAAAAAAAAAAAAAA"), null);
 });
 
-test("V2: a running question is the pane's pending ask, an answered one is not", async (context) => {
-  const { path, fixture } = await worldV2(context);
+testV2("a running question is the pane's pending ask, an answered one is not", async (context, layout) => {
+  const { path, fixture } = await worldV2(context, layout);
   fixture.session(SESSION);
   fixture.message(SESSION, { role: "user" }, [{ type: "text", text: "start" }]);
   fixture.message(SESSION, { role: "assistant" }, [
@@ -1252,8 +1259,8 @@ test("V2: a running question is the pane's pending ask, an answered one is not",
   assert.equal(message, "msg_00000003AAAAAAAAAAAAAAAAAA");
 });
 
-test("V2: the version that wrote the session is read from the V2 table", async (context) => {
-  const { path, fixture } = await worldV2(context);
+testV2("the version that wrote the session is read from the V2 table", async (context, layout) => {
+  const { path, fixture } = await worldV2(context, layout);
   fixture.session(SESSION, { version: "2.1.4" });
   fixture.exchange(SESSION, 1);
   const store = open(context, { path });
@@ -1262,8 +1269,8 @@ test("V2: the version that wrote the session is read from the V2 table", async (
   assert.equal(await conversations.agentVersion("w1:p1"), "2.1.4");
 });
 
-test("V2: a tool error reads as its error words, a running one shows its output so far", async (context) => {
-  const { path, fixture } = await worldV2(context);
+testV2("a tool error reads as its error words, a running one shows its output so far", async (context, layout) => {
+  const { path, fixture } = await worldV2(context, layout);
   fixture.session(SESSION);
   fixture.message(SESSION, { role: "user" }, [{ type: "text", text: "go" }]);
   fixture.message(SESSION, { role: "assistant" }, [
@@ -1277,8 +1284,8 @@ test("V2: a tool error reads as its error words, a running one shows its output 
   assert.equal(bash.output, "so far");
 });
 
-test("V2: a message over the row limit is read reduced, its words and outputs cut", async (context) => {
-  const { path, fixture } = await worldV2(context);
+testV2("a message over the row limit is read reduced, its words and outputs cut", async (context, layout) => {
+  const { path, fixture } = await worldV2(context, layout);
   fixture.session(SESSION);
   fixture.message(SESSION, { role: "user" }, [{ type: "text", text: "dump it" }]);
   const huge = "y".repeat(50 * 1024 * 1024);
@@ -1295,6 +1302,59 @@ test("V2: a message over the row limit is read reduced, its words and outputs cu
   const whole = await store.toolOutput(SESSION, bash.id);
   assert.equal(whole.size, huge.length);
   assert.equal(whole.output.length, TOOL_OUTPUT_MAX_CHARS);
+});
+
+test("V2 (2.4 part rows): a part row changing alone (a tool running, words streaming) changes the identity", async (context) => {
+  const { fixture, store } = await worldV2(context, { parts: true });
+  fixture.session(SESSION);
+  fixture.message(SESSION, { role: "user" }, [{ type: "text", text: "go" }]);
+  const message = fixture.message(SESSION, { role: "assistant" }, [
+    { type: "tool", tool: "bash", callID: "call_run", state: { status: "running", input: { command: "make" }, metadata: { output: "step 1" } } },
+  ]);
+  const first = await store.stat(SESSION);
+  const running = await store.page(SESSION);
+  assert.equal(running.turns[1].parts[0].output, "step 1");
+  // only the part row is written: the message row and the session row stay
+  const time = Date.now();
+  fixture.db.prepare("UPDATE session_part SET data = json_set(data, '$.state.metadata.output', 'step 2'), time_updated = ? WHERE message_id = ?").run(time, message);
+  const second = await store.stat(SESSION);
+  assert.notEqual(second.identity, first.identity);
+  const page = await store.page(SESSION, { ifNoneMatch: running.version });
+  assert.equal(page.turns[1].parts[0].output, "step 2");
+});
+
+test("V2 (2.4 part rows): a session OpenCode 2.4 carried on reads its content rows and its part rows in order", async (context) => {
+  const { path, fixture } = await worldV2(context, { parts: true });
+  fixture.session(SESSION);
+  fixture.message(SESSION, { role: "user" }, [{ type: "text", text: "first" }]);
+  // written by an earlier OpenCode 2: the content in the message's own row
+  const time = Date.UTC(2026, 9, 2);
+  fixture.db.prepare("INSERT INTO session_message VALUES (?, ?, 'assistant', 2, ?, ?, ?)").run("msg_00000090AAAAAAAAAAAAAAAAAA", SESSION, time, time,
+    JSON.stringify({ time: { created: time }, model: { id: "old" }, content: [{ type: "text", text: "inline answer" }] }));
+  fixture.message(SESSION, { role: "user" }, [{ type: "text", text: "second" }]);
+  fixture.message(SESSION, { role: "assistant", modelID: "new" }, [
+    { type: "text", text: "part answer" },
+    { type: "tool", tool: "read", callID: "call_r", state: { status: "completed", input: { path: "/a" }, output: "A" } },
+    { type: "text", text: "after the read" },
+  ]);
+  const page = await open(context, { path }).page(SESSION);
+  assert.deepEqual(texts(page.turns), ["first", "inline answer", "second", "part answer [tool] after the read"]);
+  assert.equal(page.metadata.model, "new");
+});
+
+test("V2 (2.4 part rows): a text part over the row limit is cut and marked, the rest of the message whole", async (context) => {
+  const { path, fixture } = await worldV2(context, { parts: true });
+  fixture.session(SESSION);
+  fixture.message(SESSION, { role: "user" }, [{ type: "text", text: "write a lot" }]);
+  const words = "z".repeat(LARGE_TEXT_CHARS * 2);
+  fixture.message(SESSION, { role: "assistant" }, [
+    { type: "text", text: words },
+    { type: "text", text: "short" },
+  ]);
+  const [long, short] = (await open(context, { path }).page(SESSION)).turns[1].parts;
+  assert.equal(long.text_truncated, true);
+  assert.ok(long.text.length < words.length);
+  assert.deepEqual(short, { kind: "text", text: "short" });
 });
 
 test("V2: a session in the old tables reads as V1, one in the V2 tables alone reads as V2", async (context) => {

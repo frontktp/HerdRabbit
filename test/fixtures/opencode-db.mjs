@@ -66,10 +66,22 @@ const pad = (n) => String(n).padStart(8, "0");
 export const messageId = (n) => `msg_${pad(n)}AAAAAAAAAAAAAAAAAA`;
 export const partId = (n) => `prt_${pad(n)}AAAAAAAAAAAAAAAAAA`;
 
-export function opencodeDb(path, { schema = OPENCODE_SCHEMA, v2 = false } = {}) {
+// OpenCode 2.4's part rows, as 2.4.1 creates them: an assistant message's
+// content, one row per item.
+export const SESSION_PART_SCHEMA = `
+CREATE TABLE session_part (message_id text NOT NULL, session_id text NOT NULL, ordinal integer NOT NULL,
+  type text NOT NULL, call_id text, time_created integer NOT NULL, time_updated integer NOT NULL, data text NOT NULL,
+  CONSTRAINT session_part_pk PRIMARY KEY(message_id, ordinal));
+CREATE INDEX session_part_session_message_idx ON session_part (session_id, message_id, ordinal);
+`;
+
+// `parts`: a V2 database as OpenCode 2.4 writes it, each assistant message's
+// content in session_part rows and the message's own content empty.
+export function opencodeDb(path, { schema = OPENCODE_SCHEMA, v2 = false, parts: inParts = false } = {}) {
   const db = new DatabaseSync(path);
   db.exec("PRAGMA journal_mode = WAL;");
   db.exec(schema);
+  if (inParts) db.exec(SESSION_PART_SCHEMA);
   db.exec("INSERT INTO project VALUES ('prj_1', '/work', 'git', 'work', 1, 1, '[]', NULL)");
   db.exec("INSERT INTO account VALUES ('acc_1', 'a@example.invalid', 'https://example.invalid', 'SECRET-ACCESS', 'SECRET-REFRESH', NULL, 1, 1)");
   let nextMessage = 1;
@@ -115,13 +127,20 @@ export function opencodeDb(path, { schema = OPENCODE_SCHEMA, v2 = false } = {}) 
         seq += 1;
         const type = info.role === "user" ? "user" : info.role === "assistant" ? "assistant" : "idle";
         const shown = (parts ?? []).filter((part) => part.type === "text" || part.type === "reasoning" || part.type === "file" || part.type === "tool");
+        const content = shown.map((part) => v2PartOf(part));
         const data = info.role === "user"
           ? { time: { created: time }, text: shown.filter((part) => part.type === "text").map((part) => part.text).join("\n"), files: [] }
           : { time: { created: time, completed: time + 500 }, agent: "build",
               model: { id: info.modelID, providerID: info.providerID ?? "test", variant: info.variant ?? null },
-              content: shown.map((part) => v2PartOf(part)), finish: "stop",
+              content: inParts ? [] : content, finish: "stop",
               tokens: info.tokens, cost: info.cost ?? 0 };
         db.prepare("INSERT INTO session_message VALUES (?, ?, ?, ?, ?, ?, ?)").run(id, session, type, seq, time, time, JSON.stringify(data));
+        if (inParts && info.role === "assistant") {
+          content.forEach((item, ordinal) => {
+            db.prepare("INSERT INTO session_part VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+              .run(id, session, ordinal, item.type, item.type === "tool" ? item.id : null, time, time, JSON.stringify(item));
+          });
+        }
       } else {
         db.prepare("INSERT INTO message VALUES (?, ?, ?, ?, ?)").run(id, session, time, time,
           JSON.stringify({ time: { created: time, ...(info.role === "assistant" ? { completed: time + 500 } : {}) }, ...info }));
@@ -139,7 +158,13 @@ export function opencodeDb(path, { schema = OPENCODE_SCHEMA, v2 = false } = {}) 
     },
     updatePart(session, id, data) {
       const time = tick(10);
-      if (v2) {
+      if (inParts) {
+        // an OpenCode 2.4 part is its own row: the message's row named by this
+        // tool's name takes the part's new name and state
+        const item = v2PartOf(data);
+        const row = db.prepare("SELECT ordinal FROM session_part WHERE message_id = ? AND type = 'tool' AND data ->> '$.name' = ? ORDER BY ordinal LIMIT 1").get(id, item.name);
+        if (row) db.prepare("UPDATE session_part SET data = ?, time_updated = ? WHERE message_id = ? AND ordinal = ?").run(JSON.stringify(item), time, id, row.ordinal);
+      } else if (v2) {
         // a V2 part is an item of its message's content: find the message and
         // replace the item with this part's name and state
         const found = db.prepare("SELECT message_id FROM session_message WHERE id = ?").get(id);
