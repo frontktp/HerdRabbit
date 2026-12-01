@@ -8,6 +8,10 @@ import {
   formatWorkDuration,
   MAX_DELIVERED_FILES,
   isLiveWorkTurn,
+  isQuestionTool,
+  planOf,
+  questionAnswers,
+  turnSections,
   isToolNarration,
   splitDeliveredPath,
   splitTurn,
@@ -21,6 +25,44 @@ import {
 
 const text = (value) => ({ kind: "text", text: value });
 const tool = (name, input, extra = {}) => ({ kind: "tool", id: `t_${name}`, name, summary: Object.values(input)[0] ?? name, input: JSON.stringify(input, null, 2), output: "", ...extra });
+
+test("a plan reads with what became of it; a cut input with no plan field is no plan", () => {
+  const plan = (extra) => tool("ExitPlanMode", { plan: "# P\n- a", planFilePath: "/p/a.md" }, extra);
+  assert.deepEqual(planOf(plan()), { plan: "# P\n- a", truncated: false, path: "/p/a.md", state: "waiting", feedback: null });
+  assert.equal(planOf(plan({ output: "User has approved your plan. You can now start coding.", output_size: 54 })).state, "approved");
+  const no = planOf(plan({ error: true, output_size: 80,
+    output: "The user doesn't want to proceed with this tool use. The tool use was rejected. To tell you how to proceed, the user said:\n단계를 줄여 줘\n" }));
+  assert.equal(no.state, "rejected");
+  assert.equal(no.feedback, "단계를 줄여 줘");
+  // the server's field wins over a cut input
+  assert.equal(planOf({ ...tool("ExitPlanMode", {}), input: "{\"plan\": \"# cut", input_truncated: true, plan: "# whole", plan_truncated: true }).plan, "# whole");
+  assert.equal(planOf({ ...tool("ExitPlanMode", {}), input: "{\"plan\": \"# cut", input_truncated: true }), null);
+  assert.equal(planOf(tool("ExitPlanMode", {})), null);
+  assert.equal(planOf(tool("Bash", { plan: "x" })), null);
+});
+
+test("a plan splits its turn: the work before it, the plan in the open, the work after", () => {
+  const plan = tool("ExitPlanMode", { plan: "# P" }, { output: "User has approved your plan.", output_size: 28 });
+  const parts = [tool("Read", { file_path: "a" }), text("계획입니다."), plan, tool("Edit", { file_path: "a" }), text("끝.")];
+  assert.deepEqual(turnSections(parts), [
+    { work: [parts[0]], answer: [parts[1], parts[2]] },
+    { work: [parts[3]], answer: [parts[4]] },
+  ]);
+  // waiting on the plan: nothing after it
+  assert.deepEqual(turnSections(parts.slice(0, 3)), [{ work: [parts[0]], answer: [parts[1], parts[2]] }]);
+  // no plan: one section, as splitTurn reads it
+  assert.deepEqual(turnSections([parts[0], parts[4]]), [splitTurn([parts[0], parts[4]])]);
+});
+
+test("Claude's answers are read out of its result, each by its question", () => {
+  const questions = [{ question: '방식을 "먼저" 정할까요?' }, { question: "어디에 둘까요?" }, { question: "안 물은 것" }];
+  const output = 'User has answered your questions: "방식을 "먼저" 정할까요?"="1번, 그다음 병렬", "어디에 둘까요?"="섬마다". You can now continue with these answers in mind.';
+  assert.deepEqual(questionAnswers(questions, output), ["1번, 그다음 병렬", "섬마다", null]);
+  assert.deepEqual(questionAnswers([{ question: "Q" }], 'The user answered: "Q"="A". Read the answers carefully — they may request clarification.'), ["A"]);
+  assert.deepEqual(questionAnswers([{ question: "Q" }], "The user doesn't want to proceed with this tool use."), [null]);
+  assert.equal(isQuestionTool("AskUserQuestion"), true);
+  assert.equal(isQuestionTool("question"), true);
+});
 
 test("a line diff keeps unchanged lines once and the changes in place", () => {
   assert.deepEqual(lineDiff("a\nb\nc", "a\nB\nc\nd"), [

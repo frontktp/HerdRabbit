@@ -68,6 +68,34 @@ test("parses user, merged assistant and tool turns, with tool results folded in"
   ]);
 });
 
+test("a plan is carried whole beside the cut input, with its file; a question is summed up by what it asks", () => {
+  const plan = `# 그룹방 답변 공개 판정\n\n## 의도\n${"- 단계\n".repeat(1000)}`;
+  const turns = parseClaudeTranscript(jsonl([
+    user("계획 세워줘"),
+    { type: "assistant", message: { role: "assistant", stop_reason: "tool_use", content: [
+      { type: "tool_use", id: "toolu_plan", name: "ExitPlanMode", input: { plan, planFilePath: "/home/u/.claude/plans/a.md" } },
+    ] } },
+    { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_plan",
+      content: `User has approved your plan. You can now start coding.\n\nYour plan has been saved to: /home/u/.claude/plans/a.md\n\n## Approved Plan:\n${plan}` }] } },
+    { type: "assistant", message: { role: "assistant", stop_reason: "tool_use", content: [
+      { type: "tool_use", id: "toolu_bare", name: "ExitPlanMode", input: {} },
+      { type: "tool_use", id: "toolu_ask", name: "AskUserQuestion", input: { questions: [{ question: "어떻게  진행할까요?", options: [{ label: "A" }] }] } },
+    ] } },
+    { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_bare",
+      content: "User has approved your plan.\n\nYour plan has been saved to: /home/u/.claude/plans/b.md\n\n## Approved Plan:\n# 두 번째\n본문\n" }] } },
+  ]));
+  const [first, bare, ask] = turns[1].parts;
+  assert.equal(first.summary, "그룹방 답변 공개 판정");
+  assert.equal(first.input_truncated, true);
+  assert.equal(first.plan, plan.trim());
+  assert.equal(first.plan_path, "/home/u/.claude/plans/a.md");
+  assert.equal(bare.plan, "# 두 번째\n본문");
+  assert.equal(bare.plan_path, "/home/u/.claude/plans/b.md");
+  assert.equal(bare.summary, "두 번째");
+  assert.equal(ask.summary, "어떻게 진행할까요?");
+  assert.equal("plan" in ask, false);
+});
+
 test("a thinking block shown as an update is what the agent said", () => {
   // Claude Code 2.1.329 with `thinkingDisplay: "updates"` writes its progress
   // updates as thinking; the empty ones carry only a signature

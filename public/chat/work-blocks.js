@@ -16,11 +16,12 @@
 // Ovis (MIT, Copyright (c) 2026 devswha), https://github.com/devswha/ovis --
 // src/lib/toolVerbs.ts.
 
-// { work: parts, answer: text parts and delivered files }. Files handed to
-// the user are what the turn made, not how: they stay out of the folded work
-// wherever they were sent, and are no action the answer has to come after.
+// { work: parts, answer: text parts, delivered files and plans }. Files handed
+// to the user and a plan put to them are what the turn made, not how: they
+// stay out of the folded work wherever they were sent, and are no action the
+// answer has to come after.
 export function splitTurn(parts) {
-  const delivered = parts.map((part) => deliveredFiles(part) !== null);
+  const delivered = parts.map((part) => deliveredFiles(part) !== null || planOf(part) !== null);
   let lastAction = -1;
   for (let index = 0; index < parts.length; index += 1) {
     if (parts[index]?.kind !== "text" && !delivered[index]) lastAction = index;
@@ -30,6 +31,23 @@ export function splitTurn(parts) {
     work: parts.filter((part, index) => !delivered[index] && (part.kind !== "text" || (isProse(part) && index <= lastAction))),
     answer: parts.filter((part, index) => delivered[index] || (isProse(part) && index > lastAction)),
   };
+}
+
+// A turn as it reads: [{ work, answer }], one section up to each plan and one
+// after the last. Claude goes on working in the same turn once its plan is
+// approved, so the plan stays where it was put to the user, between the work
+// that led to it and the work that carried it out. A section with nothing in
+// it is left out.
+export function turnSections(parts) {
+  const sections = [];
+  let start = 0;
+  parts.forEach((part, index) => {
+    if (planOf(part) === null) return;
+    sections.push(parts.slice(start, index + 1));
+    start = index + 1;
+  });
+  sections.push(parts.slice(start));
+  return sections.map(splitTurn).filter((section) => section.work.length > 0 || section.answer.length > 0);
 }
 
 const CATEGORY_LABEL = {
@@ -255,4 +273,66 @@ export function splitDeliveredPath(path) {
   const cut = trimmed.lastIndexOf("/");
   if (cut === -1) return { name: trimmed, folder: "" };
   return { name: trimmed.slice(cut + 1) || trimmed, folder: trimmed.slice(0, cut + 1) };
+}
+
+// ---------------------------------------------------------------------------
+// Plans: Claude Code's ExitPlanMode puts a Markdown plan to the user. The
+// server lifts it out of the call's input (which a page cuts short); a page
+// from an older server still has it in the input, when the input is whole.
+
+const PLAN_APPROVED_RE = /^User has approved your plan\b/u;
+const PLAN_REJECTED_RE = /\bdoesn't want to proceed\b|\brejected\b/iu;
+const PLAN_FEEDBACK_RE = /\bthe user said:\s*\n([\s\S]+)$/iu;
+
+// { plan, truncated, path, state, feedback } for an ExitPlanMode call with a
+// plan, or null. state: "approved", "rejected", "waiting" (no answer yet), or
+// null when the result says neither; feedback: what the user wrote back.
+export function planOf(part) {
+  if (part?.kind !== "tool" || part.name !== "ExitPlanMode") return null;
+  let plan = typeof part.plan === "string" ? part.plan : null;
+  let path = typeof part.plan_path === "string" ? part.plan_path : null;
+  if (plan === null && part.input_truncated !== true) {
+    const input = parseToolInput(part.input ?? "");
+    if (typeof input?.plan === "string") plan = input.plan.trim();
+    if (path === null && typeof input?.planFilePath === "string") path = input.planFilePath;
+  }
+  if (!plan) return null;
+  const output = typeof part.output === "string" ? part.output : "";
+  const answered = typeof part.output_size === "number" || part.error === true;
+  const state = !answered ? "waiting"
+    : PLAN_APPROVED_RE.test(output) ? "approved"
+      : part.error === true || PLAN_REJECTED_RE.test(output) ? "rejected"
+        : null;
+  const feedback = state === "rejected" ? PLAN_FEEDBACK_RE.exec(output)?.[1].trim() || null : null;
+  return { plan, truncated: part.plan_truncated === true, path, state, feedback };
+}
+
+// ---------------------------------------------------------------------------
+// Questions: Claude Code's AskUserQuestion and OpenCode's question take the
+// same { questions: [{ question, options: [{ label, description }] }] }.
+// Claude's result names each answer by its question:
+// `… answered: "<question>"="<answer>", "<question>"="<answer>". You can …`.
+
+export function isQuestionTool(name) {
+  return name === "AskUserQuestion" || name === "question";
+}
+
+const ANSWERS_END_RE = /"\.\s+(?:You can now|Read the answers)[\s\S]*$/u;
+
+// The answer given to each question, in order (null where the result does not
+// say), from a Claude AskUserQuestion's result.
+export function questionAnswers(questions, output) {
+  const text = typeof output === "string" ? output : "";
+  const marks = questions.map((question) => {
+    const asked = typeof question?.question === "string" ? `"${question.question}"="` : null;
+    const at = asked === null ? -1 : text.indexOf(asked);
+    return at === -1 ? null : { at, start: at + asked.length };
+  });
+  return marks.map((mark, index) => {
+    if (mark === null) return null;
+    const next = marks.slice(index + 1).find((other) => other !== null && other.at > mark.start);
+    const tail = text.slice(mark.start, next ? next.at : text.length);
+    const answer = next ? tail.replace(/",\s*$/u, "") : tail.replace(ANSWERS_END_RE, "").replace(/"\s*$/u, "");
+    return answer.length > 0 ? answer : null;
+  });
 }
