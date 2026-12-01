@@ -16,11 +16,14 @@ import {
   commandText,
   isCommandTool,
   isLiveWorkTurn,
+  isQuestionTool,
   isTodoTool,
   isToolNarration,
   parseToolInput,
+  planOf,
+  questionAnswers,
   splitDeliveredPath,
-  splitTurn,
+  turnSections,
   todoCallSummary,
   todoItems,
   toolVerb,
@@ -94,6 +97,10 @@ export async function copyText(text, document = globalThis.document) {
   scratch.remove();
   return ok;
 }
+
+// The turn a work block belongs to: a turn split by a plan keys its later
+// blocks `<turn key>~<section>`.
+const turnKeyOf = (blockKey) => blockKey.replace(/~\d+$/u, "");
 
 // A stable name for each turn across reads: its role and time, and which of
 // the turns with that same role and time it is.
@@ -262,7 +269,7 @@ function createPaneChat({ paneId, document, fetchJson, isLinkablePath, onOpenPat
     return list;
   }
 
-  function questionList(questions) {
+  function questionList(questions, answers = []) {
     const list = element(document, "div", { className: "chat-questions" });
     for (const question of questions) {
       if (question === null || typeof question !== "object" || typeof question.question !== "string") continue;
@@ -278,6 +285,12 @@ function createPaneChat({ paneId, document, fetchJson, isLinkablePath, onOpenPat
           choices.append(row);
         }
         list.append(choices);
+      }
+      const answer = answers[questions.indexOf(question)];
+      if (typeof answer === "string") {
+        const line = element(document, "p", { className: "chat-question-answer" });
+        line.append(element(document, "span", { className: "chat-tool-meta", text: "Answered: " }), document.createTextNode(answer));
+        list.append(line);
       }
     }
     return list.childElementCount > 0 ? list : null;
@@ -296,9 +309,11 @@ function createPaneChat({ paneId, document, fetchJson, isLinkablePath, onOpenPat
     }
     const input = parseToolInput(part.input ?? "");
     if (input === null) { io.append(raw()); return io; }
-    // OpenCode's question: what it asked and the choices it gave; the answer is the output
-    if (part.name === "question" && Array.isArray(input.questions)) {
-      const shown = questionList(input.questions);
+    // a question (Claude's AskUserQuestion, OpenCode's question): what it asked
+    // and the choices it gave; Claude's answers are read out of the result
+    if (isQuestionTool(part.name) && Array.isArray(input.questions)) {
+      const answers = part.name === "AskUserQuestion" ? questionAnswers(input.questions, part.output) : [];
+      const shown = questionList(input.questions, answers);
       if (shown !== null) { io.append(shown); return io; }
     }
     const text = (key) => (typeof input[key] === "string" ? input[key] : undefined);
@@ -346,6 +361,14 @@ function createPaneChat({ paneId, document, fetchJson, isLinkablePath, onOpenPat
     return section;
   }
 
+  // Claude's answers, each shown under its question, are its result whole
+  function answeredInPlace(part) {
+    if (part.name !== "AskUserQuestion" || part.output_truncated || part.error) return false;
+    const questions = parseToolInput(part.input ?? "")?.questions;
+    return Array.isArray(questions) && questions.length > 0 &&
+      questionAnswers(questions, part.output).every((answer) => answer !== null);
+  }
+
   function rowDetail(part) {
     const detail = element(document, "div", { className: "work-row-detail" });
     const head = element(document, "div", { className: "work-row-tools" });
@@ -355,7 +378,7 @@ function createPaneChat({ paneId, document, fetchJson, isLinkablePath, onOpenPat
         attrs: { type: "button", "data-action": "view-terminal" } }));
     }
     detail.append(head, toolInput(part));
-    const output = toolOutput(part);
+    const output = answeredInPlace(part) ? null : toolOutput(part);
     if (output) detail.append(output);
     return detail;
   }
@@ -395,14 +418,15 @@ function createPaneChat({ paneId, document, fetchJson, isLinkablePath, onOpenPat
     return row;
   }
 
-  function workBlock(turn, key, parts, live) {
+  // `whole`: the block holds all the turn's work, so the turn's span is its time
+  function workBlock(turn, key, parts, live, whole = true) {
     const chosen = blockChoice.get(key);
     // open by default, a settled turn too; the header folds it
     const open = chosen ?? true;
     const block = element(document, "section", { className: `work-block${live ? " is-live" : ""}${live && status === "blocked" ? " is-waiting" : ""}`, attrs: { "data-block": key } });
     const head = element(document, "button", { className: "work-block-head", attrs: { type: "button", "aria-expanded": String(open), "data-action": "toggle-block" } });
     head.append(caret(), element(document, "span", { className: "work-block-title",
-      text: workTitle({ live, status, duration: formatWorkDuration(turn.ts, turn.end_ts ?? null) }) }));
+      text: workTitle({ live, status, duration: whole ? formatWorkDuration(turn.ts, turn.end_ts ?? null) : null }) }));
     const summary = workSummary(parts);
     if (summary) head.append(element(document, "span", { className: "work-block-summary", text: `· ${summary}` }));
     const failed = workFailed(parts);
@@ -443,6 +467,28 @@ function createPaneChat({ paneId, document, fetchJson, isLinkablePath, onOpenPat
       list.append(item);
     }
     card.append(list);
+    return card;
+  }
+
+  // A plan Claude put to the user (ExitPlanMode), in the open as Markdown: what
+  // became of it, its file, and what the user wrote back when they said no.
+  const PLAN_STATE = { approved: "Approved", rejected: "Not approved", waiting: "Waiting for your answer" };
+  function planCard(part) {
+    const { plan, truncated, path, state, feedback } = planOf(part);
+    const card = element(document, "section", { className: `chat-plan${state ? ` is-${state}` : ""}` });
+    const head = element(document, "div", { className: "chat-plan-head" });
+    head.append(element(document, "span", { className: "chat-plan-title", text: "Plan" }));
+    if (state) head.append(element(document, "span", { className: "chat-plan-state", text: PLAN_STATE[state] }));
+    head.append(copyButton(plan, "Copy plan"));
+    card.append(head);
+    if (path) card.append(fileLine(path));
+    card.append(markdown(plan, "markdown chat-plan-body"));
+    if (truncated) card.append(element(document, "p", { className: "chat-tool-meta", text: "The plan is cut short here." }));
+    if (feedback) {
+      const said = element(document, "div", { className: "chat-plan-feedback" });
+      said.append(element(document, "p", { className: "chat-tool-meta", text: "You said" }), markdown(feedback));
+      card.append(said);
+    }
     return card;
   }
 
@@ -550,9 +596,18 @@ function createPaneChat({ paneId, document, fetchJson, isLinkablePath, onOpenPat
       return article;
     }
     const article = element(document, "article", { className: "chat-turn chat-turn-agent" });
-    const { work, answer } = splitTurn(turn.parts);
-    if (work.length > 0) article.append(workBlock(turn, key, work, live));
-    for (const part of answer) article.append(part.kind === "text" ? markdown(part.text) : fileCard(part));
+    const sections = turnSections(turn.parts);
+    // the work running now is the last section's that has any
+    const liveAt = sections.findLastIndex((section) => section.work.length > 0);
+    sections.forEach(({ work, answer: said }, index) => {
+      if (work.length > 0) {
+        article.append(workBlock(turn, index === 0 ? key : `${key}~${index}`, work, live && index === liveAt, sections.length === 1));
+      }
+      for (const part of said) {
+        article.append(part.kind === "text" ? markdown(part.text) : planOf(part) !== null ? planCard(part) : fileCard(part));
+      }
+    });
+    const answer = sections.at(-1)?.answer ?? [];
     const answerText = answer.filter((part) => part.kind === "text").map((part) => part.text).join("\n\n");
     if (answerText) {
       const meta = element(document, "div", { className: "chat-turn-meta" });
@@ -755,7 +810,7 @@ function createPaneChat({ paneId, document, fetchJson, isLinkablePath, onOpenPat
         const key = action.closest("[data-block]")?.dataset.block;
         if (!key) break;
         blockChoice.set(key, action.getAttribute("aria-expanded") !== "true");
-        redrawTurn(key);
+        redrawTurn(turnKeyOf(key));
         break;
       }
       case "toggle-row": {
@@ -765,7 +820,7 @@ function createPaneChat({ paneId, document, fetchJson, isLinkablePath, onOpenPat
         // reading inside the block is a choice to keep it open when the turn settles
         const blockKey = key.slice(0, key.lastIndexOf("#"));
         if (!blockChoice.has(blockKey)) blockChoice.set(blockKey, true);
-        redrawTurn(blockKey);
+        redrawTurn(turnKeyOf(blockKey));
         break;
       }
       case "whole-output": void loadWholeOutput(action.dataset.toolId); break;

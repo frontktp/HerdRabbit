@@ -234,10 +234,56 @@ export function claudeResultText(output) {
   return output.map((part) => (part !== null && typeof part === "object" && typeof part.text === "string" ? part.text : "")).join("");
 }
 
-// The one-line summary a collapsed tool row shows.
+// The one-line summary a collapsed tool row shows: a plan by its first
+// line, a question by what it asks.
 export function toolSummary(name, input) {
+  if (name === "ExitPlanMode" && typeof input.plan === "string" && input.plan.trim()) {
+    return oneLine(input.plan.trim().split("\n")[0].replace(/^#+\s*/u, "")) || name;
+  }
+  const question = Array.isArray(input.questions) ? record(input.questions[0]).question : undefined;
+  if (name === "AskUserQuestion" && typeof question === "string" && question.trim()) return oneLine(question);
   const first = input.command ?? input.file_path ?? input.notebook_path ?? input.path ?? input.pattern ?? input.description ?? input.url ?? input.query;
-  return typeof first === "string" ? first.replace(/\s+/gu, " ").trim().slice(0, 120) : name;
+  return typeof first === "string" ? oneLine(first) : name;
+}
+
+const oneLine = (text) => text.replace(/\s+/gu, " ").trim().slice(0, 120);
+
+// A plan Claude asks to go ahead with (ExitPlanMode): the page carries it
+// whole, up to MAX_PLAN, beside the input a page cuts at TOOL_INPUT_CHARS.
+// Its approval's result says the plan again, and where it was saved.
+const MAX_PLAN = 64 * 1024;
+const PLAN_SAVED_RE = /^Your plan has been saved to: (\/\S+)$/mu;
+const APPROVED_PLAN = "\n## Approved Plan:\n";
+
+function setPlan(part, plan) {
+  if (plan.length > MAX_PLAN) {
+    part.plan = plan.slice(0, MAX_PLAN);
+    part.plan_truncated = true;
+  } else {
+    part.plan = plan;
+  }
+}
+
+function planFields(part, input) {
+  if (typeof input.plan === "string" && input.plan.trim()) setPlan(part, input.plan.trim());
+  if (typeof input.planFilePath === "string" && input.planFilePath.startsWith("/")) part.plan_path = input.planFilePath;
+}
+
+// The plan's file and, for a call written with no plan of its own, the plan
+// the approval repeats.
+function planFromResult(part, output) {
+  if (part.plan_path === undefined) {
+    const saved = PLAN_SAVED_RE.exec(output);
+    if (saved) part.plan_path = saved[1];
+  }
+  const approved = output.indexOf(APPROVED_PLAN);
+  if (part.plan === undefined && approved !== -1) {
+    const plan = output.slice(approved + APPROVED_PLAN.length).trim();
+    if (plan) {
+      setPlan(part, plan);
+      part.summary = toolSummary(part.name, { plan });
+    }
+  }
 }
 
 const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
@@ -360,7 +406,9 @@ export function parseClaudeTurns(text) {
         const tool = pending.get(result.tool_use_id);
         if (tool === undefined) continue;
         pending.delete(result.tool_use_id);
-        setToolOutput(tool, claudeResultText(result.content));
+        const output = claudeResultText(result.content);
+        setToolOutput(tool, output);
+        if (tool.name === "ExitPlanMode") planFromResult(tool, output);
         if (result.is_error === true) tool.error = true;
       }
       // a pasted image is named, not carried: its bytes stay in the file
@@ -410,6 +458,7 @@ export function parseClaudeTurns(text) {
             ...toolInputFields(inputText),
             output: "",
           };
+          if (b.name === "ExitPlanMode") planFields(part, input);
           turn.parts.push(part);
           if (id !== null) pending.set(id, part);
         }
