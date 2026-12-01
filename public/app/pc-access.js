@@ -1,4 +1,4 @@
-import { createElement } from "./dom.js?v=1.4.66";
+import { createElement } from "./dom.js?v=1.4.67";
 
 // Settings → PCs → "Let other PCs connect": this PC's Connect PC port, which
 // other PCs' HerdRabbit pages use to show this PC's sessions. Choose PCs…
