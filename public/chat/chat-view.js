@@ -98,12 +98,12 @@ export async function copyText(text, document = globalThis.document) {
   return ok;
 }
 
-// A stable name for each turn across reads: its role and time, and which of
-// the turns with that same role and time it is.
 // The turn a work block belongs to: a turn split by a plan keys its later
 // blocks `<turn key>~<section>`.
 const turnKeyOf = (blockKey) => blockKey.replace(/~\d+$/u, "");
 
+// A stable name for each turn across reads: its role and time, and which of
+// the turns with that same role and time it is.
 export function turnKeys(turns) {
   const seen = new Map();
   return turns.map((turn) => {
