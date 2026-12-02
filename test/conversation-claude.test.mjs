@@ -96,6 +96,33 @@ test("a plan is carried whole beside the cut input, with its file; a question is
   assert.equal("plan" in ask, false);
 });
 
+test("a plan reads as its file was written before the call, and as approved once it is", () => {
+  const stale = "# 지난 계획";
+  const fresh = "# 새 계획\n\n- 하나";
+  const turns = parseClaudeTranscript(jsonl([
+    user("계획"),
+    { type: "assistant", message: { role: "assistant", stop_reason: "tool_use", content: [
+      { type: "tool_use", id: "w1", name: "Write", input: { path: "/c/plans/p.md", file_text: fresh } },
+    ] } },
+    { type: "assistant", message: { role: "assistant", stop_reason: "tool_use", content: [
+      { type: "tool_use", id: "p1", name: "ExitPlanMode", input: { plan: stale, planFilePath: "/c/plans/p.md" } },
+    ] } },
+    { type: "user", toolUseResult: { type: "update", filePath: "/c/plans/p.md", content: fresh, originalFile: stale },
+      message: { role: "user", content: [{ type: "tool_result", tool_use_id: "w1", content: "The file has been updated." }] } },
+    { type: "assistant", message: { role: "assistant", stop_reason: "tool_use", content: [
+      { type: "tool_use", id: "p2", name: "ExitPlanMode", input: { plan: stale, planFilePath: "/c/plans/p.md" } },
+    ] } },
+    // the user edited the file before approving it: the approval says so
+    { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "p2",
+      content: "User has approved your plan.\n\nYour plan has been saved to: /c/plans/p.md\n\n## Approved Plan:\n# 고친 계획\n" }] } },
+  ]));
+  const [, first, second] = turns[1].parts;
+  assert.equal(first.plan, fresh);
+  assert.equal(first.summary, "새 계획");
+  assert.equal(second.plan, "# 고친 계획");
+  assert.equal(second.summary, "고친 계획");
+});
+
 test("a thinking block shown as an update is what the agent said", () => {
   // Claude Code 2.1.329 with `thinkingDisplay: "updates"` writes its progress
   // updates as thinking; the empty ones carry only a signature

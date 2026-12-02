@@ -729,6 +729,12 @@ pre.chat-tool-io,
   margin: 0;
 }
 
+.chat-plan.is-capped:not(.is-expanded) .chat-plan-body {
+  max-height: calc(12 * 1.55em);
+  overflow: hidden;
+  mask-image: linear-gradient(to bottom, var(--text) calc(100% - 1.55em), transparent);
+}
+
 .chat-plan-feedback {
   padding-top: var(--space-1-5);
   border-top: 1px solid var(--line);

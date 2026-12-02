@@ -242,7 +242,8 @@ function renderCard(document, card, view) {
     section.append(details);
   }
   if (card.question && card.question !== card.title) section.append(element(document, "p", { className: "prompt-card-question", text: card.question }));
-  if (card.body) section.append(element(document, "pre", { className: `prompt-card-body${card.body.includes("\n") ? "" : " is-line"}`, text: card.body }));
+  if (view.planAbove) section.append(element(document, "p", { className: "prompt-card-note", text: "The plan is in the chat above." }));
+  else if (card.body) section.append(element(document, "pre", { className: `prompt-card-body${card.body.includes("\n") ? "" : " is-line"}`, text: card.body }));
   const choices = card.options.map((option, index) => ({ option, index })).filter(({ index }) => index !== card.customOptionIndex && !isKeyOption(card, index));
   if (choices.length > 0) {
     const options = element(document, "div", { className: "prompt-card-options",
@@ -368,7 +369,8 @@ export function sharedPromptWatch(connection) {
 // `onCardChange(card)` hears whenever the card the composer can answer comes,
 // changes or goes (null while the dock is hidden).
 export function createPromptDock({ document = globalThis.document, dock, connection, getJson, postJson,
-  showChat = () => false, onAnswered = () => {}, onCardChange = () => {}, conversation = () => "", openPlan = null }) {
+  showChat = () => false, onAnswered = () => {}, onCardChange = () => {}, conversation = () => "", openPlan = null,
+  planInChat = () => false }) {
   let paneId = null;
   let status = null;
   // a plan's file can be opened here
@@ -439,7 +441,10 @@ export function createPromptDock({ document = globalThis.document, dock, connect
     try { context = mode !== "hidden" && mode !== "banner" && contextVisible(card, paneId === null ? "" : conversation(paneId)); } catch { context = Boolean(card?.context); }
     // a panel's words change under the same id (another tab, figures that tick)
     const words = card?.panel ? JSON.stringify([card.title, card.body, card.tabs, card.options, card.question]) : "";
-    const key = mode === "hidden" ? null : `${mode}|${card.id}|${words}|${view.pending}|${view.error}|${[...view.selected].join(",")}|${mode === "banner" ? "" : view.custom}|${context ? card.context : ""}|${view.preview}|${planPath ?? ""}`;
+    // a Claude plan the chat above the card already shows whole is not shown again
+    let planAbove = false;
+    try { planAbove = mode === "card" && card.agent === "claude" && card.kind === "plan" && paneId !== null && planInChat(paneId) === true; } catch { planAbove = false; }
+    const key = mode === "hidden" ? null : `${planAbove ? "plan-above|" : ""}${mode}|${card.id}|${words}|${view.pending}|${view.error}|${[...view.selected].join(",")}|${mode === "banner" ? "" : view.custom}|${context ? card.context : ""}|${view.preview}|${planPath ?? ""}`;
     if (key === drawn) return;
     // the typed answer keeps its focus and caret across a redraw
     const focused = dock.contains(document.activeElement) ? document.activeElement : null;
@@ -462,7 +467,7 @@ export function createPromptDock({ document = globalThis.document, dock, connect
       dock.append(banner);
       return;
     }
-    dock.append(renderCard(document, card, { ...view, overlay: mode === "overlay", context, contextOpen, plan: Boolean(planPath) }));
+    dock.append(renderCard(document, card, { ...view, overlay: mode === "overlay", context, contextOpen, plan: Boolean(planPath), planAbove }));
     if (focusKey !== null) {
       const again = focusKey === "custom" ? dock.querySelector("[data-prompt-custom]")
         : dock.querySelector(`[data-prompt-option="${focusKey}"], [data-prompt-toggle="${focusKey}"], [data-prompt-action="${focusKey}"]`);

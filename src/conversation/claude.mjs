@@ -269,21 +269,104 @@ function planFields(part, input) {
   if (typeof input.planFilePath === "string" && input.planFilePath.startsWith("/")) part.plan_path = input.planFilePath;
 }
 
-// The plan's file and, for a call written with no plan of its own, the plan
-// the approval repeats.
+function setPlanText(part, plan) {
+  setPlan(part, plan);
+  part.summary = toolSummary(part.name, { plan });
+}
+
+// The plan's file, and the plan the approval says was approved: the file as
+// Claude Code read it then, edits the user made to it included. Whether the
+// result said it.
 function planFromResult(part, output) {
   if (part.plan_path === undefined) {
     const saved = PLAN_SAVED_RE.exec(output);
     if (saved) part.plan_path = saved[1];
   }
   const approved = output.indexOf(APPROVED_PLAN);
-  if (part.plan === undefined && approved !== -1) {
-    const plan = output.slice(approved + APPROVED_PLAN.length).trim();
-    if (plan) {
-      setPlan(part, plan);
-      part.summary = toolSummary(part.name, { plan });
-    }
+  if (approved === -1) return false;
+  const plan = output.slice(approved + APPROVED_PLAN.length).trim();
+  if (!plan) return false;
+  delete part.plan_truncated;
+  setPlanText(part, plan);
+  return true;
+}
+
+// What Claude wrote to files in the transcript, in order. Claude Code fills
+// ExitPlanMode's `plan` from the plan's file when the call is made, before a
+// Write or Edit of that file sent in the same reply has run: the call then
+// carries the plan before it, often an earlier one. The plan Claude put up is
+// the file once those writes ran.
+class FileWrites {
+  #ops = [];
+  #byId = new Map();
+
+  // a Write, Edit or MultiEdit call. Claude Code takes other names for some
+  // fields (`path`, `file_text`), and its result says what it read them as.
+  call(block) {
+    const input = record(block.input);
+    const text = (...keys) => keys.map((key) => input[key]).find((value) => typeof value === "string");
+    const edit = (item) => ({ old: record(item).old_string, new: record(item).new_string, all: record(item).replace_all === true });
+    let op = null;
+    if (block.name === "Write") op = { content: text("content", "file_text") ?? null };
+    else if (block.name === "Edit") op = { edits: [edit(input)] };
+    else if (block.name === "MultiEdit" && Array.isArray(input.edits)) op = { edits: input.edits.map(edit) };
+    if (op === null) return;
+    Object.assign(op, { path: text("file_path", "path") ?? null, original: null, failed: false });
+    this.#ops.push(op);
+    if (typeof block.id === "string") this.#byId.set(block.id, op);
   }
+
+  // a call's result: whether it failed, the file it wrote, what a Write wrote
+  // and the file an edit started from
+  result(block, entry) {
+    const op = this.#byId.get(block.tool_use_id);
+    if (op === undefined) return;
+    if (block.is_error === true) op.failed = true;
+    const said = record(entry.toolUseResult);
+    if (typeof said.filePath === "string") op.path = said.filePath;
+    if (op.edits === undefined && typeof said.content === "string") op.content = said.content;
+    if (typeof said.originalFile === "string") op.original = said.originalFile;
+  }
+
+  get mark() {
+    return this.#ops.length;
+  }
+
+  // The file at `path` after the writes made before `mark`, or null: none
+  // touched it, or one cannot be followed (an edit with nothing to start from,
+  // or whose text is not there).
+  contentAt(path, mark) {
+    let content = null;
+    let touched = false;
+    for (const op of this.#ops.slice(0, mark)) {
+      if (op.path !== path || op.failed) continue;
+      touched = true;
+      if (op.edits === undefined) {
+        content = op.content;
+        continue;
+      }
+      let text = op.original ?? content;
+      for (const step of op.edits) {
+        if (text === null || typeof step.old !== "string" || typeof step.new !== "string" || step.old === "" || !text.includes(step.old)) {
+          text = null;
+          break;
+        }
+        text = step.all ? text.split(step.old).join(step.new) : text.replace(step.old, () => step.new);
+      }
+      content = text;
+    }
+    return touched ? content : null;
+  }
+}
+
+const WRITING_TOOLS = new Set(["Write", "Edit", "MultiEdit"]);
+
+// The plan a call put up: its file as the writes before it left it, else the
+// plan the call carries.
+function writtenPlan(writes, path, mark) {
+  if (typeof path !== "string") return null;
+  const written = writes.contentAt(path, mark)?.trim();
+  return written ? written : null;
 }
 
 const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
@@ -300,6 +383,10 @@ export function parseClaudeTurns(text) {
   let atWork = false;
   let cleared = false;
   const noticeAt = () => (atWork && turns.at(-1)?.role === "assistant" ? turns.length - 1 : turns.length);
+  const writes = new FileWrites();
+  // plan calls, and where the file writes stood when each was made
+  const plans = new Map();
+  const approved = new Set();
 
   const assistantTurn = (ts) => {
     const last = turns.at(-1);
@@ -403,12 +490,13 @@ export function parseClaudeTurns(text) {
       for (const block of content) {
         const result = record(block);
         if (result.type !== "tool_result" || typeof result.tool_use_id !== "string") continue;
+        writes.result(result, entry);
         const tool = pending.get(result.tool_use_id);
         if (tool === undefined) continue;
         pending.delete(result.tool_use_id);
         const output = claudeResultText(result.content);
         setToolOutput(tool, output);
-        if (tool.name === "ExitPlanMode") planFromResult(tool, output);
+        if (tool.name === "ExitPlanMode" && planFromResult(tool, output)) approved.add(tool);
         if (result.is_error === true) tool.error = true;
       }
       // a pasted image is named, not carried: its bytes stay in the file
@@ -458,13 +546,25 @@ export function parseClaudeTurns(text) {
             ...toolInputFields(inputText),
             output: "",
           };
-          if (b.name === "ExitPlanMode") planFields(part, input);
+          if (WRITING_TOOLS.has(b.name)) writes.call(b);
+          if (b.name === "ExitPlanMode") {
+            planFields(part, input);
+            plans.set(part, writes.mark);
+          }
           turn.parts.push(part);
           if (id !== null) pending.set(id, part);
         }
         // other blocks (redacted thinking, server tools) are left out
       }
     }
+  }
+
+  for (const [part, mark] of plans) {
+    if (approved.has(part)) continue;
+    const plan = writtenPlan(writes, part.plan_path, mark);
+    if (plan === null) continue;
+    delete part.plan_truncated;
+    setPlanText(part, plan);
   }
 
   return { turns: turns.filter((turn) => turn.parts.length > 0), cleared };
@@ -588,20 +688,31 @@ const isAsk = (item) => item?.type === "tool_use" && ASKING_TOOLS.has(item.name)
 // yet: { name, input }, or null.
 export function pendingClaudeAsk(text) {
   const open = new Map();
+  const writes = new FileWrites();
   for (const line of String(text).split("\n")) {
     if (!line.includes('"tool_')) continue;
     let entry;
     try { entry = JSON.parse(line); } catch { continue; }
+    // the conversation's own records: not the request copies Claude Code
+    // keeps beside them (`api-request-blob`), whose calls carry no input
+    if (entry?.type !== "assistant" && entry?.type !== "user") continue;
+    if (entry.isSidechain === true) continue;
     const content = entry?.message?.content;
     if (!Array.isArray(content)) continue;
     for (const item of content) {
-      if (isAsk(item)) {
+      if (entry.type === "assistant" && item?.type === "tool_use" && WRITING_TOOLS.has(item.name)) writes.call(item);
+      if (entry.type === "assistant" && isAsk(item)) {
         open.delete(item.id);
-        open.set(item.id, { name: item.name, input: item.input });
+        open.set(item.id, { name: item.name, input: item.input, mark: writes.mark });
       } else if (item?.type === "tool_result" && typeof item.tool_use_id === "string") {
+        writes.result(item, entry);
         open.delete(item.tool_use_id);
       }
     }
   }
-  return [...open.values()].at(-1) ?? null;
+  const ask = [...open.values()].at(-1);
+  if (ask === undefined) return null;
+  const { name, input, mark } = ask;
+  const plan = name === "ExitPlanMode" ? writtenPlan(writes, input.planFilePath, mark) : null;
+  return { name, input: plan === null ? input : { ...input, plan } };
 }

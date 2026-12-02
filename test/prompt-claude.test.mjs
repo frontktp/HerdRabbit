@@ -41,6 +41,32 @@ test("Claude Code's session-named rule under a prompt is frame, not later output
 
 });
 
+test("a plan's menu under Claude Code's session-named rule is still a card", () => {
+  // as Claude Code 2.1.325 draws it in a named session (2026-12-02)
+  const plan = `
+ - 공유 파일 충돌과 user:// 공유 시험 가짜 실패(위 방법으로 완화).
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+────────────────────────────────────────────────────────────────────────────────
+ Claude has written up a plan and is ready to execute. Would you like to proceed?
+
+ ❯ 1. Yes, and use auto mode
+   2. Yes, manually approve edits
+   3. Tell Claude what to change
+      shift+tab to approve with this feedback
+
+ ctrl+g to edit in Vim · ~/.claude/plans/jolly-popping-music.md`;
+  const frame = `${"─".repeat(54)} curie-experiments-161-163 ─`;
+  const parsed = parseClaudePrompt(`${plan}\n${frame}\n`);
+  assert.equal(parsed?.kind, "plan");
+  assert.deepEqual(labels(parsed), ["Yes, and use auto mode", "Yes, manually approve edits", "Tell Claude what to change"]);
+  // the plan's path wrapped onto a line of its own by a narrow pane
+  const wrapped = plan.replace("· ~/.claude/plans/jolly-popping-music.md", "·\n ~/.claude/plans/jolly-popping-music.md");
+  assert.equal(parseClaudePrompt(`${wrapped}\n${frame}\n`)?.kind, "plan");
+  // later output under the frame still ends it
+  assert.equal(parseClaudePrompt(`${plan}\n${frame}\n⏺ Ran npm test\n`), null);
+});
+
 test("the card id stays while the cursor moves and changes with the command", () => {
   const first = parseClaudePrompt(approvalScreen()).id;
   assert.equal(parseClaudePrompt(approvalScreen()).id, first);

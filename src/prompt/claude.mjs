@@ -371,6 +371,11 @@ function isClaudeFrame(line, shown, atEdge) {
   return stringWidth(line) >= widest - 1;
 }
 const CLAUDE_HINT_TAIL_RE = /\besc to (?:cancel|exit|go back)\b/i;
+// A plan's menu ends in its own hints: "ctrl+g to edit in Vim · ~/.claude/plans/….md"
+// (the plan's path maybe wrapped onto lines of its own, up to its ".md": a
+// line under it is later output), or the feedback row's "shift+tab to approve
+// with this feedback".
+const CLAUDE_PLAN_HINT_RE = /ctrl\+g to edit(?: in \S+\s*·\s*[~/].*?\.md\b)?|shift\+tab to approve with this feedback/i;
 // `edges[i]`: whether shown[i] starts at the pane's left edge.
 function withoutClaudeTasks(shown, edges = shown.map(() => true)) {
   let end = shown.length;
@@ -392,8 +397,10 @@ function withoutClaudeTasks(shown, edges = shown.map(() => true)) {
   if (isClaudeFrame(shown[end - 1] ?? "", shown, edges[end - 1] === true)) end -= 1;
   // the rule (Claude's input-box frame, named after the session) closes a
   // prompt: one ending in its key hint, or the answers' review ending in Cancel
-  const closes = (line) => CLAUDE_HINT_TAIL_RE.test(line) || CLAUDE_SUBMIT_CANCEL_RE.test(line);
-  return end < shown.length && closes(shown[end - 1] ?? "") ? shown.slice(0, end) : shown;
+  const above = shown.slice(0, end);
+  const closes = CLAUDE_HINT_TAIL_RE.test(above.at(-1) ?? "") || CLAUDE_SUBMIT_CANCEL_RE.test(above.at(-1) ?? "") ||
+    hintEnds(above, CLAUDE_PLAN_HINT_RE);
+  return end < shown.length && closes ? above : shown;
 }
 
 // Whether the prompt still owns the end of the screen: an answered menu
@@ -423,9 +430,7 @@ function promptTailIsActive(prompt, screen) {
     // "Esc to cancel", maybe with Claude's own suffixes; anything else after it is not the approval's
     case "claude-approval": return ends(/esc to cancel.*(?:tab|ctrl\+e)|ctrl\+e to explain|^esc to cancel(?:\s*·\s*ctrl\+x ctrl\+k twice to stop background agents)?$/i);
     case "claude-confirm": return ends(CLAUDE_CONFIRM_HINT_RE);
-    // "ctrl+g to edit in Vim · ~/.claude/plans/….md", the plan's path maybe wrapped onto lines of its own
-    // (up to the path's own ".md": a line under it is later output)
-    default: return ends(/ctrl\+g to edit(?: in \S+\s*·\s*[~/].*?\.md\b)?|shift\+tab to approve with this feedback/i);
+    default: return ends(CLAUDE_PLAN_HINT_RE);
   }
 }
 
