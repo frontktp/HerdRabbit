@@ -149,6 +149,8 @@ export function createChatPanel(deps) {
       refreshAfterSubmission();
     },
     conversation: (paneId) => chatLens.chatFor(paneId)?.agentText ?? "",
+    // the plan the card asks about is drawn in the chat above it
+    planInChat: (paneId) => chatLens.chatFor(paneId)?.waitingPlan === true,
     // a plan's Markdown in the viewer, from the machine the pane is on
     openPlan: (paneId, path) => void openPlan(paneId, path),
     ...extra,

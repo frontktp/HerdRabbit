@@ -71,6 +71,32 @@ test("the call Claude waits on is the last asking one without a result", () => {
   assert.equal(pendingClaudeAsk(`{"type":"assi\n${jsonl([call("t4", "ExitPlanMode", { plan: PLAN })])}`).input.plan, PLAN);
 });
 
+test("the plan Claude waits on is its file as the writes before the call left it, not the call's stale copy", () => {
+  // Claude Code fills ExitPlanMode's plan from the file before a Write sent in
+  // the same reply runs; the Write here uses the names Claude Code also takes
+  const stale = "# Last week's plan";
+  const write = { type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", id: "w1", name: "Write", input: { path: "/c/plans/p.md", file_text: PLAN } }] } };
+  const asked = call("t1", "ExitPlanMode", { plan: stale, planFilePath: "/c/plans/p.md" });
+  // the request copy Claude Code keeps beside the conversation carries no input
+  const blob = { type: "api-request-blob", message: { content: [{ type: "tool_use", id: "t1", name: "ExitPlanMode", input: {} }] } };
+  const written = { type: "user", toolUseResult: { type: "update", filePath: "/c/plans/p.md", content: PLAN, originalFile: stale },
+    message: { role: "user", content: [{ type: "tool_result", tool_use_id: "w1", content: "The file has been updated." }] } };
+  assert.equal(pendingClaudeAsk(jsonl([write, asked, written, blob])).input.plan, PLAN);
+  assert.equal(pendingClaudeAsk(jsonl([write, asked])).input.plan, PLAN, "the call's own words, before its result is in");
+  // an Edit is followed from the file it started from
+  const edit = { type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", id: "e1", name: "Edit",
+    input: { file_path: "/c/plans/p.md", old_string: "Last week's", new_string: "This week's" } }] } };
+  const edited = { type: "user", toolUseResult: { filePath: "/c/plans/p.md", originalFile: stale },
+    message: { role: "user", content: [{ type: "tool_result", tool_use_id: "e1", content: "ok" }] } };
+  assert.equal(pendingClaudeAsk(jsonl([edit, asked, edited])).input.plan, "# This week's plan");
+  // nothing to follow it from: the call's own plan
+  assert.equal(pendingClaudeAsk(jsonl([edit, asked])).input.plan, stale);
+  // a write that failed, or to another file, is no plan
+  const failed = { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "w1", is_error: true, content: "denied" }] } };
+  assert.equal(pendingClaudeAsk(jsonl([write, asked, failed])).input.plan, stale);
+  assert.equal(pendingClaudeAsk(jsonl([write, call("t2", "ExitPlanMode", { plan: stale, planFilePath: "/c/plans/q.md" })])).input.plan, stale);
+});
+
 test("a plan card shows the whole plan, and a question card the whole question and options", () => {
   const plan = publicCard(parseClaudePrompt(planScreen));
   assert.doesNotMatch(plan.body, /step 1\n/u);

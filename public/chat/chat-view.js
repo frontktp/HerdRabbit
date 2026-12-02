@@ -193,6 +193,8 @@ function createPaneChat({ paneId, document, fetchJson, isLinkablePath, onOpenPat
   const openRows = new Set();
   // Long user messages the reader opened, by turn.
   const openMessages = new Set();
+  // Answered plans opened whole, by `<turn key>#<part index>`.
+  const openPlans = new Set();
   // Whole tool outputs fetched on request, by tool id.
   const wholeOutputs = new Map();
 
@@ -473,9 +475,14 @@ function createPaneChat({ paneId, document, fetchJson, isLinkablePath, onOpenPat
   // A plan Claude put to the user (ExitPlanMode), in the open as Markdown: what
   // became of it, its file, and what the user wrote back when they said no.
   const PLAN_STATE = { approved: "Approved", rejected: "Not approved", waiting: "Waiting for your answer" };
-  function planCard(part) {
+  // A plan already answered is read again less often: a long one folds to its
+  // first lines, open on request. One waiting for an answer is shown whole.
+  function planCard(part, key) {
     const { plan, truncated, path, state, feedback } = planOf(part);
-    const card = element(document, "section", { className: `chat-plan${state ? ` is-${state}` : ""}` });
+    const folds = state !== "waiting" && foldsUserMessage(plan);
+    const open = folds && openPlans.has(key);
+    const card = element(document, "section", { className: `chat-plan${state ? ` is-${state}` : ""}${folds ? " is-capped" : ""}${open ? " is-expanded" : ""}`,
+      attrs: { "data-plan": key } });
     const head = element(document, "div", { className: "chat-plan-head" });
     head.append(element(document, "span", { className: "chat-plan-title", text: "Plan" }));
     if (state) head.append(element(document, "span", { className: "chat-plan-state", text: PLAN_STATE[state] }));
@@ -483,6 +490,10 @@ function createPaneChat({ paneId, document, fetchJson, isLinkablePath, onOpenPat
     card.append(head);
     if (path) card.append(fileLine(path));
     card.append(markdown(plan, "markdown chat-plan-body"));
+    if (folds) {
+      card.append(element(document, "button", { className: "chat-bubble-more chat-plan-more", text: open ? "Show less" : "Show the whole plan",
+        attrs: { type: "button", "data-action": "unfold-plan", "aria-expanded": String(open) } }));
+    }
     if (truncated) card.append(element(document, "p", { className: "chat-tool-meta", text: "The plan is cut short here." }));
     if (feedback) {
       const said = element(document, "div", { className: "chat-plan-feedback" });
@@ -604,7 +615,7 @@ function createPaneChat({ paneId, document, fetchJson, isLinkablePath, onOpenPat
         article.append(workBlock(turn, index === 0 ? key : `${key}~${index}`, work, live && index === liveAt, sections.length === 1));
       }
       for (const part of said) {
-        article.append(part.kind === "text" ? markdown(part.text) : planOf(part) !== null ? planCard(part) : fileCard(part));
+        article.append(part.kind === "text" ? markdown(part.text) : planOf(part) !== null ? planCard(part, `${key}#${turn.parts.indexOf(part)}`) : fileCard(part));
       }
     });
     const answer = sections.at(-1)?.answer ?? [];
@@ -795,6 +806,15 @@ function createPaneChat({ paneId, document, fetchJson, isLinkablePath, onOpenPat
         action.textContent = expanded ? "Show less" : `Show all ${action.dataset.lines} lines`;
         break;
       }
+      case "unfold-plan": {
+        const card = action.closest(".chat-plan");
+        const open = card.classList.toggle("is-expanded");
+        if (open) openPlans.add(card.dataset.plan); else openPlans.delete(card.dataset.plan);
+        action.setAttribute("aria-expanded", String(open));
+        action.textContent = open ? "Show less" : "Show the whole plan";
+        if (!open && card.getBoundingClientRect().top < scroller.getBoundingClientRect().top) card.scrollIntoView({ block: "start" });
+        break;
+      }
       case "unfold-message": {
         const bubble = action.closest(".chat-bubble");
         const key = [...drawn.entries()].find(([, value]) => value.node.contains(action))?.[0];
@@ -940,6 +960,12 @@ function createPaneChat({ paneId, document, fetchJson, isLinkablePath, onOpenPat
     get agentText() {
       return loader.history.turns.filter((turn) => turn.role !== "user").slice(-AGENT_TEXT_TURNS)
         .flatMap((turn) => turn.parts.filter((part) => part.kind === "text").map((part) => part.text)).join("\n\n");
+    },
+    // Whether the last turn holds a plan still waiting for an answer, drawn
+    // whole (the prompt card then leaves it out: prompt-card.js planInChat).
+    get waitingPlan() {
+      const last = loader.history.turns.at(-1);
+      return last?.role === "assistant" && last.parts.some((part) => planOf(part)?.state === "waiting");
     },
     get scrollTop() { return scroller.scrollTop; },
     destroy() {
