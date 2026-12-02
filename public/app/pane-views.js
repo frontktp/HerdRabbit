@@ -1,5 +1,5 @@
-import { createElement, createIcon, workspaceActionButton } from "./dom.js?v=1.4.67";
-import { idOf } from "./snapshot.js?v=1.4.67";
+import { createElement, createIcon, workspaceActionButton } from "./dom.js?v=1.4.68";
+import { idOf } from "./snapshot.js?v=1.4.68";
 import {
   agentStatus,
   agentStatusIcon,
@@ -14,16 +14,16 @@ import {
   paneServerId,
   paneRowLine,
   paneSubtitle,
-} from "../ui-model.js?v=1.4.67";
-import { createPaneGrid } from "../pane-grid.js?v=1.4.67";
-import { attachPaneSwipe, renderPaneTabs } from "./pane-tabs.js?v=1.4.67";
-import * as xterm from "../vendor/xterm.mjs?v=1.4.67";
-import { writePanePreference } from "../pane-preference.js?v=1.4.67";
-import { writeExpandedSplitTabIds } from "../workspace-preference.js?v=1.4.67";
-import { readGridFit, readGridFont, writeGridFont } from "../terminal-preference.js?v=1.4.67";
-import { laysOutPanes, followMovedPane } from "../sidebar-drag.js?v=1.4.67";
-import { createTilePicker } from "./tile-picker.js?v=1.4.67";
-import { chatAgent } from "../lens-preference.js?v=1.4.67";
+} from "../ui-model.js?v=1.4.68";
+import { createPaneGrid } from "../pane-grid.js?v=1.4.68";
+import { attachPaneSwipe, renderPaneTabs } from "./pane-tabs.js?v=1.4.68";
+import * as xterm from "../vendor/xterm.mjs?v=1.4.68";
+import { writePanePreference } from "../pane-preference.js?v=1.4.68";
+import { writeExpandedSplitTabIds } from "../workspace-preference.js?v=1.4.68";
+import { readGridFit, readGridFont, writeGridFont } from "../terminal-preference.js?v=1.4.68";
+import { laysOutPanes, followMovedPane } from "../sidebar-drag.js?v=1.4.68";
+import { createTilePicker } from "./tile-picker.js?v=1.4.68";
+import { chatAgent } from "../lens-preference.js?v=1.4.68";
 import {
   MAX_SPLITS,
   MAX_TILES,
@@ -53,7 +53,7 @@ import {
   tiles as viewTiles,
   writeOpenSplit,
   writeViewSplits,
-} from "../view-split.js?v=1.4.67";
+} from "../view-split.js?v=1.4.68";
 
 // Split tabs and this browser's view splits: the Herdr grid on a wide
 // screen, the pane tabs on a phone, the view split's tiles, a session dropped

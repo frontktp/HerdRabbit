@@ -1,4 +1,4 @@
-import { attachSwipeDismiss } from "../swipe-dismiss.js?v=1.4.67";
+import { attachSwipeDismiss } from "../swipe-dismiss.js?v=1.4.68";
 
 // Opening the pane a notification names, from a tap on the notification, a
 // message from the service worker, another window, or the in-app alert shown
