@@ -149,10 +149,19 @@ const BUILT_IN = new Set(CLAUDE_BUILT_IN_COMMANDS.map((command) => command.name)
 // anything else, Claude Code's own commands and a tag quoted in prose included.
 export function commandEcho(text) {
   const body = String(text).trim();
-  if (!/^<command-(?:name|message|args)>/u.test(body)) return null;
-  const tags = /^(?:\s*<(command-(?:name|message|args))>([\s\S]*?)<\/\1>)+\s*$/u;
-  if (!tags.test(body)) return null;
-  const tag = (name) => new RegExp(`<${name}>([\\s\\S]*?)</${name}>`, "u").exec(body)?.[1]?.trim() ?? null;
+  // tag after tag, each closed by its own end tag, and nothing else: read in
+  // one pass (a single regex for the whole run backtracks exponentially)
+  const tags = new Map();
+  const OPEN = /^\s*<(command-(?:name|message|args))>/u;
+  for (let rest = body; rest.length > 0;) {
+    const open = OPEN.exec(rest);
+    if (open === null) return null;
+    const close = rest.indexOf(`</${open[1]}>`, open[0].length);
+    if (close < 0) return null;
+    if (!tags.has(open[1])) tags.set(open[1], rest.slice(open[0].length, close).trim());
+    rest = rest.slice(close + open[1].length + 3).trimStart();
+  }
+  const tag = (name) => tags.get(name) ?? null;
   const name = tag("command-name");
   if (name === null || !/^\/[\p{L}\p{N}_:.-]+$/u.test(name) || BUILT_IN.has(name.slice(1))) return null;
   const args = tag("command-args");
