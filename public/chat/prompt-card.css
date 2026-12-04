@@ -227,6 +227,29 @@
   min-height: 0;
 }
 
+/* a review's answers: the question, and under it what was answered */
+.prompt-card-answers {
+  flex: 0 1 auto;
+  max-height: 14em;
+  margin: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+.prompt-card-answers dt {
+  margin-top: var(--space-2);
+  font-weight: 600;
+}
+
+.prompt-card-answers dt:first-child {
+  margin-top: 0;
+}
+
+.prompt-card-answers dd {
+  margin: 0;
+  color: var(--muted);
+}
+
 /* Claude's message above a question, as the terminal shows it: folded, and
    unfolded kept in monospace with its spacing, so a table lines up; a wide
    line scrolls sideways inside the box rather than wrapping. */

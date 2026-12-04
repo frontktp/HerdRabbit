@@ -9,6 +9,8 @@
 // server/conversation-metadata.ts and server/tool-output.ts. Rewritten for
 // plain Node ESM; every read goes through a store (stores.mjs).
 import { TOOL_ID, record, setToolOutput, toolInputFields } from "./pages.mjs";
+import { CLAUDE_BUILT_IN_COMMANDS } from "../slash-commands.mjs";
+import { POLL_TOOL, REPL_TOOL, replDeliveries, replDispatched, replOutput, virtualCallOutput } from "./claude-code-mode.mjs";
 
 // How much of a transcript's end is read for a `continued-in` record: only metadata follows one.
 const CONTINUED_TAIL_BYTES = 64 * 1024;
@@ -119,6 +121,84 @@ export async function locateClaudeTranscript(store, session, cwds = []) {
 // Slash-command and bookkeeping entries Claude logs as user turns, not conversation.
 function isCommandEntry(text) {
   return text.startsWith("<command-") || text.startsWith("<local-command") || text.startsWith("<task-");
+}
+
+// Claude Code's own user entries carry neither `origin` nor `permissionMode`:
+// a person's prompt that happens to open on one of its tags is still a prompt.
+const ownEntry = (entry) => !("origin" in entry) && !("permissionMode" in entry);
+
+// Claude Code's mark of a stop (Esc), recorded in the person's seat: "for tool
+// use" after the call it refused, plainly when it stopped an answer. Nobody
+// typed it; the chat shows it as a quiet notice.
+const STOP_MARK = /^\[Request interrupted by user(?: for tool use)?\]$/u;
+
+export function isStopEntry(entry, content) {
+  if (!ownEntry(entry)) return false;
+  if (typeof content === "string") return STOP_MARK.test(content.trim());
+  if (!Array.isArray(content) || content.length !== 1) return false;
+  const only = record(content[0]);
+  return only.type === "text" && typeof only.text === "string" && STOP_MARK.test(only.text.trim());
+}
+
+// Claude Code's own commands answer in the terminal (their output is a
+// notice): only a skill or a command of the person's own reads as a prompt.
+const BUILT_IN = new Set(CLAUDE_BUILT_IN_COMMANDS.map((command) => command.name));
+
+// The echo of a skill or a command the person typed (`/review 12`): the
+// entry holds only Claude Code's command tags, in either order. Null for
+// anything else, Claude Code's own commands and a tag quoted in prose included.
+export function commandEcho(text) {
+  const body = String(text).trim();
+  if (!/^<command-(?:name|message|args)>/u.test(body)) return null;
+  const tags = /^(?:\s*<(command-(?:name|message|args))>([\s\S]*?)<\/\1>)+\s*$/u;
+  if (!tags.test(body)) return null;
+  const tag = (name) => new RegExp(`<${name}>([\\s\\S]*?)</${name}>`, "u").exec(body)?.[1]?.trim() ?? null;
+  const name = tag("command-name");
+  if (name === null || !/^\/[\p{L}\p{N}_:.-]+$/u.test(name) || BUILT_IN.has(name.slice(1))) return null;
+  const args = tag("command-args");
+  return args ? `${name} ${args}` : name;
+}
+
+// Bash mode (`!`): the command, then the entry after it with what it printed.
+const BASH_INPUT = /^\s*<bash-input>([\s\S]*)<\/bash-input>\s*$/u;
+
+function bashStreams(content) {
+  const envelope = String(content).trim();
+  if (envelope.startsWith("<bash-stdout>") && envelope.endsWith("</bash-stderr>")) {
+    const inner = envelope.slice("<bash-stdout>".length, -"</bash-stderr>".length);
+    const seams = [...inner.matchAll(/<\/bash-stdout>\s*<bash-stderr>/gu)];
+    if (seams.length === 0) return null;
+    // the output quoting the seam itself: one stream, as written
+    if (seams.length > 1) return { stdout: stripTerminalControls(inner).trimEnd(), stderr: "" };
+    return {
+      stdout: stripTerminalControls(inner.slice(0, seams[0].index)).trimEnd(),
+      stderr: stripTerminalControls(inner.slice(seams[0].index + seams[0][0].length)).trimEnd(),
+    };
+  }
+  const single = /^<bash-(stdout|stderr)>([\s\S]*)<\/bash-\1>$/u.exec(envelope);
+  if (single === null) return null;
+  const text = stripTerminalControls(single[2]).trimEnd();
+  return single[1] === "stdout" ? { stdout: text, stderr: "" } : { stdout: "", stderr: text };
+}
+
+// A background task's end, which Claude Code hands the model in the person's
+// seat: its summary and what it reported. Null for anything else.
+export function taskNotification(text) {
+  const block = String(text).trim();
+  if (!block.startsWith("<task-notification>") || !block.endsWith("</task-notification>")) return null;
+  const tag = (name) => block.match(new RegExp(`<${name}>([\\s\\S]*?)</${name}>`, "u"))?.[1]?.trim() ?? null;
+  const taskId = tag("task-id");
+  const summary = tag("summary");
+  if (taskId === null || summary === null) return null;
+  // the report may quote the closing tag itself: it runs to the last one
+  const from = block.indexOf("<result>");
+  const to = block.lastIndexOf("</result>");
+  return {
+    key: `${taskId}\0${tag("tool-use-id") ?? ""}`,
+    status: tag("status"),
+    summary,
+    result: from !== -1 && to > from ? block.slice(from + "<result>".length, to).trim() : "",
+  };
 }
 
 // A /clear in the user's seat: the conversation starts again after it.
@@ -369,6 +449,9 @@ function writtenPlan(writes, path, mark) {
   return written ? written : null;
 }
 
+// A Code Mode Poll that brought nothing.
+const NOTHING_YET = /^(?:\(no pending events\)|No events yet\b[^\n]*)$/u;
+
 const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 
 // Splits transcript text into turns. Adjacent assistant entries merge into
@@ -387,10 +470,59 @@ export function parseClaudeTurns(text) {
   // plan calls, and where the file writes stood when each was made
   const plans = new Map();
   const approved = new Set();
+  // the last answer ended its turn (end_turn): what the agent writes next opens another
+  let completed = false;
+  // background tasks whose end was told, so one told twice (queued, then taken in) reads once
+  const told = new Set();
+  // Code Mode: a REPL call was seen; scripts by number, with the REPL row their output goes in;
+  // Poll calls not drawn, by tool_use id, with the turn they belong to should their result hold more
+  let codeMode = false;
+  const scripts = new Map();
+  const polls = new Map();
+
+  // A script's output, into the REPL row that started it; late output under its number is added after it.
+  const deliver = (output) => {
+    const script = scripts.get(output.eval);
+    if (script === undefined) return;
+    // one event can be delivered twice (a Poll result and an attachment); its own time tells it apart
+    const key = output.at ?? `${script.delivered.size}`;
+    if (script.delivered.has(key)) return;
+    script.delivered.add(key);
+    script.text = script.text.length > 0 && output.output.length > 0 ? `${script.text}\n${output.output}` : script.text + output.output;
+    delete script.part.output_truncated;
+    setToolOutput(script.part, script.text);
+    // the whole output is the deliveries, not the call's own result: a page holds what there is of it
+    script.part.output_delivered = true;
+    if (output.error) script.part.error = true;
+  };
+  // A script still running when its turn ended reads as its receipt; output that comes later replaces it.
+  const turnEnded = () => {
+    for (const [n, script] of scripts) {
+      if (script.text.length === 0 && script.part.output === "") setToolOutput(script.part, `(dispatched #${n})`);
+    }
+  };
+  // a background task's end, once, as a notice where it was told
+  const notified = (text, ts) => {
+    const notice = taskNotification(text);
+    if (notice === null) return false;
+    // a subagent's end is news; a background command's or a monitor's is the agent's own business
+    if (!notice.summary.startsWith('Agent "') || told.has(notice.key)) return true;
+    told.add(notice.key);
+    const body = notice.result ? `${notice.summary}\n\n${notice.result}` : notice.summary;
+    turns.splice(noticeAt(), 0, { role: "user", ts, parts: [{ kind: "notice", text: capNotice(body), source: "task", status: notice.status }] });
+    return true;
+  };
+
+  // a stop ends the turn it cut short and stands as one notice where it was
+  const stopped = (ts) => {
+    atWork = false;
+    turnEnded();
+    turns.push({ role: "user", ts, parts: [{ kind: "notice", text: "Stopped", source: "stopped" }] });
+  };
 
   const assistantTurn = (ts) => {
     const last = turns.at(-1);
-    if (last !== undefined && last.role === "assistant") return last;
+    if (last !== undefined && last.role === "assistant" && !completed) return last;
     const turn = { role: "assistant", ts: ts ?? null, parts: [] };
     turns.push(turn);
     return turn;
@@ -400,6 +532,7 @@ export function parseClaudeTurns(text) {
   // it (same parentUuid); its own screen shows only the re-send.
   let lastPrompt = null;
   const pushPrompt = (turn, entry) => {
+    turnEnded();
     if (lastPrompt !== null && !lastPrompt.answered && typeof entry.parentUuid === "string" && entry.parentUuid === lastPrompt.parent) {
       const index = turns.indexOf(lastPrompt.turn);
       if (index !== -1) turns.splice(index, 1);
@@ -422,6 +555,9 @@ export function parseClaudeTurns(text) {
     if (isContextClear(entry)) {
       turns.length = 0;
       pending.clear();
+      scripts.clear();
+      polls.clear();
+      completed = false;
       lastPrompt = null;
       atWork = false;
       cleared = true;
@@ -440,7 +576,16 @@ export function parseClaudeTurns(text) {
 
     // A message sent while Claude works is queued, then recorded as this
     // attachment when the turn takes it in. Only a person's prompt counts.
+    if (entry.type === "queue-operation" && entry.operation === "enqueue" && typeof entry.content === "string" && notified(entry.content, ts)) continue;
     const queued = entry.type === "attachment" ? record(entry.attachment) : null;
+    // Code Mode: the output of a script the model did not Poll for comes before its next turn, in this attachment
+    if (queued?.type === "poll_events") {
+      for (const envelope of Array.isArray(queued.envelopes) ? queued.envelopes : []) {
+        if (typeof envelope === "string") for (const output of replDeliveries(envelope, true).outputs) deliver(output);
+      }
+      continue;
+    }
+    if (queued?.commandMode === "task-notification" && typeof queued.prompt === "string" && notified(queued.prompt, ts)) continue;
     if (queued?.type === "queued_command" && queued.commandMode === "prompt" && record(queued.origin).kind === "human") {
       if (typeof queued.prompt === "string" && queued.prompt.trim() && !isCommandEntry(queued.prompt.trim())) {
         turns.push({ role: "user", ts, queued: true, parts: [{ kind: "text", text: unwrapPastes(queued.prompt) }] });
@@ -477,15 +622,50 @@ export function parseClaudeTurns(text) {
     }
 
     if (entry.type === "user" && typeof content === "string") {
+      if (notified(content, ts)) continue;
+      if (isStopEntry(entry, content)) {
+        stopped(ts);
+        continue;
+      }
+      const echo = commandEcho(content);
+      if (echo !== null) {
+        pushPrompt({ role: "user", ts, parts: [{ kind: "text", text: echo, command: true }] }, entry);
+        continue;
+      }
+      // bash mode: the command opens a turn like a prompt, and the entry after it holds what it printed
+      const own = ownEntry(entry);
+      const command = own ? BASH_INPUT.exec(content)?.[1] : undefined;
+      if (command !== undefined) {
+        pushPrompt({ role: "user", ts, parts: [{ kind: "shell", command: command.trim() }] }, entry);
+        continue;
+      }
+      const printed = own ? bashStreams(content) : null;
+      if (printed !== null) {
+        const shell = lastPrompt?.turn.parts[0];
+        if (shell?.kind === "shell" && shell.stdout === undefined) {
+          shell.stdout = capNotice(printed.stdout);
+          shell.stderr = capNotice(printed.stderr);
+        }
+        continue;
+      }
       if (isCommandEntry(content)) continue;
       pushPrompt({ role: "user", ts, parts: [{ kind: "text", text: unwrapPastes(content) }] }, entry);
       continue;
     }
 
     if (entry.type === "user" && Array.isArray(content)) {
+      let command = false;
       const prompt = content.flatMap((block) => {
         const part = record(block);
-        return part.type === "text" && typeof part.text === "string" && !isCommandEntry(part.text.trim()) ? [part.text] : [];
+        if (part.type !== "text" || typeof part.text !== "string") return [];
+        // a notice can share an entry with a tool's result
+        if (notified(part.text, ts)) return [];
+        const echo = commandEcho(part.text);
+        if (echo !== null) {
+          command = true;
+          return [echo];
+        }
+        return !isCommandEntry(part.text.trim()) ? [part.text] : [];
       }).join("\n");
       for (const block of content) {
         const result = record(block);
@@ -495,7 +675,38 @@ export function parseClaudeTurns(text) {
         if (tool === undefined) continue;
         pending.delete(result.tool_use_id);
         const output = claudeResultText(result.content);
-        setToolOutput(tool, output);
+        // Code Mode: a Poll result is the scripts' output, drawn in their REPL rows; the Poll row itself
+        // only when it brought something else too
+        const poll = polls.get(result.tool_use_id);
+        if (poll !== undefined) {
+          polls.delete(result.tool_use_id);
+          const { outputs, other } = replDeliveries(output);
+          for (const delivered of outputs) deliver(delivered);
+          // nothing came yet ("(no pending events)", "No events yet — …"): nothing to draw either
+          if (other.length === 0 && (outputs.length > 0 || output.includes("<system>authentic event nonces") || NOTHING_YET.test(output.trim()))) continue;
+          poll.turn.parts.push(tool);
+          setToolOutput(tool, other.length > 0 ? other.join("\n\n") : output);
+          if (result.is_error === true) tool.error = true;
+          continue;
+        }
+        // a REPL whose script runs on gets its output later; one that ended in time holds it
+        if (tool.name === REPL_TOOL && result.is_error !== true) {
+          const dispatched = replDispatched(output);
+          if (dispatched !== null) {
+            scripts.set(dispatched, { part: tool, text: "", delivered: new Set() });
+            continue;
+          }
+          const own = replOutput(output);
+          if (own !== null) {
+            setToolOutput(tool, own.output);
+            if (own.error) tool.error = true;
+            // what the script logs after it ended comes later under its number
+            if (own.eval !== null) scripts.set(own.eval, { part: tool, text: own.output, delivered: new Set() });
+            continue;
+          }
+        }
+        // a call a Code Mode script made: its result is empty, its output in the entry
+        setToolOutput(tool, output.length === 0 ? virtualCallOutput(entry) ?? "" : output);
         if (tool.name === "ExitPlanMode" && planFromResult(tool, output)) approved.add(tool);
         if (result.is_error === true) tool.error = true;
       }
@@ -506,8 +717,13 @@ export function parseClaudeTurns(text) {
         if (image.type !== "image" || typeof source.media_type !== "string" || !IMAGE_TYPES.has(source.media_type)) return [];
         return [{ kind: "image", media_type: source.media_type }];
       });
+      if (isStopEntry(entry, content)) {
+        stopped(ts);
+        continue;
+      }
       if (prompt.trim() || images.length > 0) {
-        pushPrompt({ role: "user", ts, parts: [...images, ...(prompt.trim() ? [{ kind: "text", text: unwrapPastes(prompt) }] : [])] }, entry);
+        const said = prompt.trim() ? [{ kind: "text", text: unwrapPastes(prompt), ...(command ? { command: true } : {}) }] : [];
+        pushPrompt({ role: "user", ts, parts: [...images, ...said] }, entry);
       }
       continue;
     }
@@ -517,13 +733,22 @@ export function parseClaudeTurns(text) {
       const turn = assistantTurn(ts);
       // an entry that names no stop reason is still at work when it calls a tool
       const stop = record(entry.message).stop_reason;
-      atWork = stop === "tool_use" || (stop == null && content.some((block) => record(block).type === "tool_use"));
+      // a call a Code Mode script made (isVirtual) is written after the script, inside the model's
+      // turn: it leaves whether the turn is at work as it stands
+      if (entry.isVirtual !== true) {
+        completed = stop === "end_turn";
+        atWork = stop === "tool_use" || (stop == null && content.some((block) => record(block).type === "tool_use"));
+        if (completed) turnEnded();
+      } else {
+        completed = false;
+      }
       if (ts) turn.end_ts = ts;
       const updates = entry.thinkingDisplay === "updates";
       for (const block of content) {
         const b = record(block);
         if (b.type === "text" && typeof b.text === "string" && b.text.length > 0) {
-          turn.parts.push({ kind: "text", text: b.text });
+          // a request the API refused is Claude Code's words, not the agent's answer
+          turn.parts.push(entry.isApiErrorMessage === true ? { kind: "text", text: b.text, failed: true } : { kind: "text", text: b.text });
         } else if (b.type === "thinking") {
           const thinking = typeof b.thinking === "string" ? b.thinking : typeof b.text === "string" ? b.text : "";
           // with `thinkingDisplay: "updates"` a thinking block carries the
@@ -551,7 +776,11 @@ export function parseClaudeTurns(text) {
             planFields(part, input);
             plans.set(part, writes.mark);
           }
-          turn.parts.push(part);
+          if (b.name === REPL_TOOL && entry.isVirtual !== true) codeMode = true;
+          // Code Mode's Poll only fetches the scripts' output (drawn in their REPL rows): drawn only if
+          // its result holds something else
+          if (b.name === POLL_TOOL && codeMode && entry.isVirtual !== true && id !== null) polls.set(id, { part, turn });
+          else turn.parts.push(part);
           if (id !== null) pending.set(id, part);
         }
         // other blocks (redacted thinking, server tools) are left out
@@ -623,9 +852,21 @@ const TURN_MARK = Buffer.from('"user"');
 function opensTurn(entry) {
   if (entry === null || typeof entry !== "object" || entry.type !== "user" || entry.isMeta || entry.isCompactSummary || entry.isSidechain === true) return false;
   const content = record(entry.message).content;
-  if (typeof content === "string") return !isCommandEntry(content) && !isContextClear(entry);
-  return Array.isArray(content) && content.some((block) =>
-    record(block).type === "text" && typeof record(block).text === "string" && !isCommandEntry(record(block).text.trim()));
+  // as parseClaudeTurns reads it: a stop, a task's end and bash mode's output open nothing; a command's echo
+  // and bash mode's command open a turn
+  if (isStopEntry(entry, content)) return false;
+  if (typeof content === "string") {
+    if (isContextClear(entry) || taskNotification(content) !== null) return false;
+    if (commandEcho(content) !== null) return true;
+    if (ownEntry(entry) && BASH_INPUT.test(content)) return true;
+    if (ownEntry(entry) && bashStreams(content) !== null) return false;
+    return !isCommandEntry(content);
+  }
+  return Array.isArray(content) && content.some((block) => {
+    const text = record(block).text;
+    if (record(block).type !== "text" || typeof text !== "string" || taskNotification(text) !== null) return false;
+    return commandEcho(text) !== null || !isCommandEntry(text.trim());
+  });
 }
 
 // Offsets (into `bytes`) of the lines that open a turn. A prompt Claude Code
@@ -660,7 +901,9 @@ function claudeToolOutputIn(entry, toolId) {
   if (!Array.isArray(content)) return null;
   const result = content.find((block) => record(block).type === "tool_result" && record(block).tool_use_id === toolId);
   if (result === undefined) return null;
-  return claudeResultText(record(result).content);
+  const text = claudeResultText(record(result).content);
+  // a call a Code Mode script made: its output is in the entry
+  return text.length === 0 ? virtualCallOutput(entry) ?? text : text;
 }
 
 // The Claude transcript format pages.mjs reads with.

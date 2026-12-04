@@ -244,6 +244,14 @@ function renderCard(document, card, view) {
   if (card.question && card.question !== card.title) section.append(element(document, "p", { className: "prompt-card-question", text: card.question }));
   if (view.planAbove) section.append(element(document, "p", { className: "prompt-card-note", text: "The plan is in the chat above." }));
   else if (card.body) section.append(element(document, "pre", { className: `prompt-card-body${card.body.includes("\n") ? "" : " is-line"}`, text: card.body }));
+  if (Array.isArray(card.answers) && card.answers.length > 0) {
+    // a review's answers: each question over what was answered
+    const list = element(document, "dl", { className: "prompt-card-answers" });
+    for (const item of card.answers) {
+      list.append(element(document, "dt", { text: item.question ?? "…" }), element(document, "dd", { text: item.answer ?? "" }));
+    }
+    section.append(list);
+  }
   const choices = card.options.map((option, index) => ({ option, index })).filter(({ index }) => index !== card.customOptionIndex && !isKeyOption(card, index));
   if (choices.length > 0) {
     const options = element(document, "div", { className: "prompt-card-options",

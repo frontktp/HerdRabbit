@@ -139,6 +139,8 @@ export function publicCard(parsed) {
     title: parsed.title,
     question: parsed.question,
     body: parsed.body,
+    // a review's questions with their answers (claude.mjs)
+    ...(Array.isArray(parsed.answers) && parsed.answers.length > 0 ? { answers: parsed.answers.map((item) => ({ question: item.question, answer: item.answer })) } : {}),
     options: parsed.options.map((option) => ({ label: option.label, description: option.description ?? null })),
     multiSelect: parsed.multiSelect,
     // a multiple choice's options already ticked in the terminal

@@ -363,6 +363,34 @@
   font-family: var(--mono);
 }
 
+/* a stop (Esc): one quiet line where the turn was cut short */
+.chat-stopped {
+  margin: 0;
+  text-align: center;
+}
+
+/* bash mode (`!`): the command and what it printed, as the terminal shows them */
+.chat-shell-command,
+.chat-shell-output {
+  margin: 0;
+  font-family: var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.chat-shell-output {
+  margin-top: var(--space-2);
+  color: var(--muted);
+  max-height: 16em;
+  overflow: auto;
+}
+
+/* a request the API refused: Claude Code's words, not the agent's answer */
+.chat-text-failed {
+  color: var(--muted);
+  font-style: italic;
+}
+
 /* files the agent handed over: a caption and one line per file, out of the folded work */
 .chat-files {
   min-width: 0;

@@ -345,7 +345,12 @@ Ready to submit your answers?
 `);
   assert.equal(review.kind, "menu");
   assert.equal(review.title, "Review your answers");
-  assert.match(review.body, /→ Repo owner/);
+  assert.deepEqual(review.answers, [
+    { question: "Which way should the PR go?", answer: "Log in as owner" },
+    { question: "Who should author the commits?", answer: "Repo owner" },
+  ]);
+  assert.equal(review.body, null);
+  assert.deepEqual(publicCard(review).answers, review.answers);
   assert.deepEqual(labels(review), ["Submit answers", "Cancel"]);
 
   // newer Claude Code puts its key hint under the review's rows; still the card
@@ -758,4 +763,92 @@ Enter to select · ↑/↓ to navigate · Esc to cancel
 `);
   assert.equal(multi.multiSelect, true);
   assert.deepEqual(keys(answerSteps(multi, { action: "chat" })), ["down", "down", "down", "down", "enter"]);
+});
+
+test("reads a review whose tabs scrolled off the top: long answers, a narrow pane, the unanswered warning", () => {
+  // long answers make the review taller than the pane: no tabs, no heading
+  const cut = parseClaudePrompt(`   the rest of an earlier question
+   → Both the server and the client, behind a flag
+ ● Who reviews it?
+   → Whoever is on call this week, and the
+     owner of the module as a second pair of eyes
+
+Ready to submit your answers?
+
+❯ 1. Submit answers
+  2. Cancel
+
+Enter to select · Tab/Arrow keys to navigate · Esc to cancel
+`);
+  assert.equal(cut?.responder, "claude-submit");
+  assert.equal(cut.title, "Review your answers");
+  assert.deepEqual(cut.answers, [
+    { question: "…the rest of an earlier question", answer: "Both the server and the client, behind a flag" },
+    { question: "Who reviews it?", answer: "Whoever is on call this week, and the owner of the module as a second pair of eyes" },
+  ]);
+  assert.equal(cut.body, null);
+  assert.deepEqual(labels(cut), ["Submit answers", "Cancel"]);
+  // the Cancel row is found without the tabs: Down, then Enter
+  assert.deepEqual(keys(answerSteps(cut, { option: 1 })), ["down", "enter"]);
+
+  // a phone-width pane wraps both the question and the answer
+  const narrow = parseClaudePrompt(` ● Which way should the
+   change go?
+   → Behind a flag, then
+     on for everyone
+Ready to submit your answers?
+❯ 1. Submit answers
+  2. Cancel
+`);
+  assert.deepEqual(narrow?.answers, [{ question: "Which way should the change go?", answer: "Behind a flag, then on for everyone" }]);
+
+  // the warning is drawn at the panel's edge: the card's text, not an answer
+  const unanswered = parseClaudePrompt(`⚠ You have not answered all questions
+ ● Which way should the PR go?
+   → Log in as owner
+Ready to submit your answers?
+❯ 1. Submit answers
+  2. Cancel
+`);
+  assert.equal(unanswered?.body, "⚠ You have not answered all questions");
+  assert.deepEqual(unanswered.answers, [{ question: "Which way should the PR go?", answer: "Log in as owner" }]);
+  // with its tabs in view the warning is the same
+  const tabbed = parseClaudePrompt(`←  ☒ Route  ☐ Author  ✔ Submit  →
+Review your answers
+⚠ You have not answered all questions
+ ● Which way should the PR go?
+   → Log in as owner
+Ready to submit your answers?
+❯ 1. Submit answers
+  2. Cancel
+`);
+  assert.equal(tabbed?.body, "⚠ You have not answered all questions");
+});
+
+test("a quoted \"Ready to submit your answers?\" is no review without Claude's own answers and rows", () => {
+  const chat = `⏺ The dialog ends with:
+  Ready to submit your answers?
+  1. Submit answers
+  2. Cancel
+`;
+  assert.equal(parseClaudePrompt(chat), null);
+  // rows alone, or answers over other rows, are not enough once the tabs are out of view
+  assert.equal(parseClaudePrompt(`Ready to submit your answers?
+❯ 1. Submit answers
+  2. Cancel
+`), null);
+  assert.equal(parseClaudePrompt(` ● Q?
+   → A
+Ready to submit your answers?
+❯ 1. Yes
+  2. No
+`), null);
+  // a rule inside the panel means a different screen
+  assert.equal(parseClaudePrompt(` ● Q?
+   → A
+${"─".repeat(40)}
+Ready to submit your answers?
+❯ 1. Submit answers
+  2. Cancel
+`), null);
 });

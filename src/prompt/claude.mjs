@@ -10,7 +10,10 @@
 // https://github.com/devswha/herdr-web-ui -- server/prompt.ts, reduced to
 // Claude Code's parsers (parseClaudeQuestion, parseClaudeSubmit,
 // parseClaudeApproval, parseClaudeConfirm). Bun.stringWidth is replaced by
-// ./text-width.mjs.
+// ./text-width.mjs. The review's answers and its recognition when a tall
+// review has scrolled its tabs off the top (parseClaudeSubmit,
+// claudeReviewAnswers, joinWrapped) follow devswha/ovis (MIT, Copyright (c)
+// devswha), https://github.com/devswha/ovis -- server/dialogs/claude.ts.
 import { secretPrompt } from "../secret-prompt.mjs";
 import {
   ANSI_RE,
@@ -170,19 +173,88 @@ function claudeQuestionText(lines, tabsIndex, firstRow) {
   return text.length > 0 ? normalizeText(text.join(" ")) : null;
 }
 
-// After several questions Claude shows the answers and asks before sending them.
+// Lines a narrow pane wrapped, joined back into one text (`lead` cut off the
+// first line's start, a row's number). A wrap at a space dropped it, so the
+// lines join with one; but Korean, Japanese and Chinese also wrap inside a
+// word: a line that ends in a wide character, filled to the pane's edge
+// (`width`, its widest line) so that the next line's first character (wide, or
+// closing punctuation) would not have fitted after it, goes on without a space.
+function joinWrapped(raw, width, lead) {
+  let text = "";
+  let previous = "";
+  for (const line of raw) {
+    const clean = text === "" && lead ? cleanLine(line).replace(lead, "") : cleanLine(line);
+    if (!clean) continue;
+    const first = [...clean][0];
+    const glued = text !== "" && stringWidth([...previous.trimEnd()].at(-1) ?? "") === 2
+      && (stringWidth(first) === 2 || /^[.,!?;:)\]}…]/.test(first))
+      && stringWidth(previous.trimEnd()) + stringWidth(first) > width - 1;
+    text += text === "" || glued ? clean : ` ${clean}`;
+    previous = line;
+  }
+  return normalizeText(text);
+}
+
+// Claude's review lists each question (`● …`) over its answer (`→ …`), both
+// indented and wrapped at the pane's edge: an indented line that opens neither
+// goes on the one above. What Claude draws at the panel's edge instead (its
+// "You have not answered all questions" warning over the list, a permission
+// note under it) is no answer's and stays the card's text. A review cut off at
+// the top can open on the rest of a question or answer, its start out of view.
+function claudeReviewAnswers(panel, width) {
+  const items = [];
+  const notes = [];
+  // indented lines over the first marker, which a cut-off review opens on: the
+  // rest of a question (an answer follows) or of an answer (a question follows)
+  const lead = [];
+  for (const raw of panel) {
+    const line = cleanLine(raw);
+    if (!line || isDivider(line) || /^Review your answers$/i.test(line)) continue;
+    const open = items.at(-1);
+    if (/^●\s/.test(line)) {
+      if (!open && lead.length > 0) items.push({ question: [], answer: lead.splice(0) });
+      items.push({ question: [raw], answer: null });
+    } else if (/^→\s/.test(line)) {
+      if (open && open.answer === null) open.answer = [raw];
+      else items.push({ question: open ? [] : lead.splice(0), answer: [raw] });
+    } else if (!/^\s|^│/.test(raw)) notes.push(line);
+    else if (open) (open.answer ?? open.question).push(raw);
+    else lead.push(raw);
+  }
+  if (items.length === 0) return null;
+  const cut = (text, whole) => text === "" ? null : whole ? text : `…${text}`;
+  return {
+    answers: items.map((item) => ({
+      question: cut(joinWrapped(item.question, width, /^●\s+/), /^●\s/.test(cleanLine(item.question[0] ?? ""))),
+      answer: item.answer ? cut(joinWrapped(item.answer, width, /^→\s+/), /^→\s/.test(cleanLine(item.answer[0] ?? ""))) : null,
+    })),
+    notes,
+  };
+}
+
+// After several questions Claude shows the answers and asks before sending
+// them. The review is one panel from its tabs down to its question, with no
+// rule inside it. A review taller than the pane (long answers, a phone-width
+// pane) is cut off at the top, tabs and heading out of view: then the screen's
+// first line starts it, and only Claude's own answers (`→ …`) and rows make it
+// the review.
 function parseClaudeSubmit(screen) {
   const lines = screen.replace(ANSI_RE, "").split(/\r?\n/);
   const questionIndex = findLastIndex(lines, (line) => /^Ready to submit your answers\?$/i.test(cleanLine(line)));
   if (questionIndex < 0) return null;
   const tabsIndex = findLastIndex(lines.slice(0, questionIndex), (line) => CLAUDE_TABS_RE.test(cleanLine(line)));
-  if (tabsIndex < 0 || questionIndex - tabsIndex > 40) return null;
+  const panel = lines.slice(tabsIndex + 1, questionIndex);
+  if (panel.some((line) => isDivider(line))) return null;
   const rows = parseNumberedRows(lines, questionIndex + 1, lines.length);
   if (!sequentialRows(rows) || rows.length < 2 || rows.filter((row) => row.selected).length !== 1) return null;
-  const body = lines.slice(tabsIndex + 1, questionIndex).map(cleanLine)
+  if (tabsIndex < 0 && (!panel.some((line) => /^→\s/.test(cleanLine(line)))
+    || rows.map((row) => row.label).join("\n") !== "Submit answers\nCancel")) return null;
+  const review = claudeReviewAnswers(panel, Math.max(0, ...lines.map((line) => stringWidth(line.trimEnd()))));
+  const body = review ? review.notes.join("\n") : panel.map(cleanLine)
     .filter((line) => line && !isDivider(line) && !/^Review your answers$/i.test(line)).join("\n");
   return finishPrompt("claude", {
     kind: "menu", title: "Review your answers", question: cleanLine(lines[questionIndex]), body: body || null,
+    ...(review ? { answers: review.answers } : {}),
     options: rows.map((row) => ({ label: row.label, description: null })), multiSelect: false, customOptionIndex: null,
   }, {
     responder: "claude-submit", menuLabels: rows.map((row) => row.label), selectedIndex: rows.findIndex((row) => row.selected),
