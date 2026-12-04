@@ -3,7 +3,7 @@
 # while that service runs, the startup hook and the start action do nothing.
 id = "herdrabbit"
 name = "HerdRabbit"
-version = "1.4.68"
+version = "1.4.69"
 min_herdr_version = "0.9.0"
 description = "Open your Herdr sessions from a phone or another PC (PWA over Tailscale)."
 platforms = ["linux", "macos"]

@@ -1,6 +1,6 @@
-import { herdrVersionText, paneServerId, passkeyDetails } from "../ui-model.js?v=1.4.68";
-import { clearLaunchToken, writeLaunchToken } from "../launch-session.js?v=1.4.68";
-import { array, createElement } from "./dom.js?v=1.4.68";
+import { herdrVersionText, paneServerId, passkeyDetails } from "../ui-model.js?v=1.4.69";
+import { clearLaunchToken, writeLaunchToken } from "../launch-session.js?v=1.4.69";
+import { array, createElement } from "./dom.js?v=1.4.69";
 
 // The machine details dialog, the signed-in devices list and the passkeys
 // dialog. Calling createAccountDialogs looks up the dialogs and adds their
