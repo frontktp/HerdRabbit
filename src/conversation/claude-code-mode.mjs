@@ -54,8 +54,9 @@ const asText = (value) => {
 };
 const FAILED = /^(?:threw|error|failed|rejected|refused)$/u;
 // A child of an output element, whole or empty (`<result/>`). Its text holds
-// no child's tag (Claude Code escapes `<`), so it reads in one pass.
-const CHILD = /<(log|result|error|refused)(?:\s[^>]*)?(?:\/>|>((?:(?!<\/?(?:log|result|error|refused)\b)[\s\S])*)<\/\1>)/gu;
+// no child's tag (Claude Code escapes `<`), so it reads in one pass; an
+// opening's attributes stop at the next `<`, so an unclosed one is no scan to the end.
+const CHILD = /<(log|result|error|refused)(?:\s[^<>]*)?(?:\/>|>((?:(?!<\/?(?:log|result|error|refused)\b)[\s\S])*)<\/\1>)/gu;
 
 // A script's output from an element's children: `<log>` lines, then
 // `<result>`, or `<error>` (`<refused>` when it never ran).

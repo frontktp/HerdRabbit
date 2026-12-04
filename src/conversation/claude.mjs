@@ -195,7 +195,12 @@ function bashStreams(content) {
 export function taskNotification(text) {
   const block = String(text).trim();
   if (!block.startsWith("<task-notification>") || !block.endsWith("</task-notification>")) return null;
-  const tag = (name) => block.match(new RegExp(`<${name}>([\\s\\S]*?)</${name}>`, "u"))?.[1]?.trim() ?? null;
+  // the first of each tag, closed by its own end tag (indexOf: a run of unclosed openings is no rescan)
+  const tag = (name) => {
+    const from = block.indexOf(`<${name}>`);
+    const to = from === -1 ? -1 : block.indexOf(`</${name}>`, from);
+    return to === -1 ? null : block.slice(from + name.length + 2, to).trim();
+  };
   const taskId = tag("task-id");
   const summary = tag("summary");
   if (taskId === null || summary === null) return null;
