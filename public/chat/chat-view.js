@@ -336,6 +336,9 @@ function createPaneChat({ paneId, document, fetchJson, isLinkablePath, onOpenPat
     } else if (text("content") !== undefined) {
       if (path) io.append(fileLine(path));
       io.append(element(document, "pre", { text: text("content") }));
+    } else if (part.name === "REPL" && text("code") !== undefined) {
+      // a Code Mode script: its code as written, not as JSON
+      io.append(element(document, "pre", { text: text("code") }));
     } else if (path) {
       io.append(fileLine(path, text("pattern") ? ` (${text("pattern")})` : ""));
     } else {
@@ -440,7 +443,7 @@ function createPaneChat({ paneId, document, fetchJson, isLinkablePath, onOpenPat
         const index = turn.parts.indexOf(part);
         const rowKey = `${key}#${index}`;
         if (part.kind === "thinking") rows.append(thinkingRow(part, rowKey));
-        else if (part.kind === "text") rows.append(markdown(part.text, "markdown work-narration"));
+        else if (part.kind === "text") rows.append(markdown(part.text, `markdown work-narration${part.failed ? " chat-text-failed" : ""}`));
         else if (part.kind === "tool") rows.append(toolRow(part, rowKey));
       });
       block.append(rows);
@@ -579,6 +582,14 @@ function createPaneChat({ paneId, document, fetchJson, isLinkablePath, onOpenPat
     const compact = turn.parts.find((part) => part.kind === "compact");
     if (compact) return folded("chat-compact", "Conversation compacted", turn.ts, markdown(compact.text, "markdown chat-compact-text"));
     const notice = turn.parts.find((part) => part.kind === "notice");
+    // a stop (Esc) is one quiet line, nothing to open
+    if (notice?.source === "stopped") {
+      const line = element(document, "p", { className: "chat-compact chat-stopped" });
+      line.append(element(document, "span", { text: "Stopped" }));
+      const time = timeElement(turn.ts);
+      if (time) line.append(document.createTextNode(" · "), time);
+      return line;
+    }
     if (notice) {
       const first = notice.text.split("\n").find((line) => line.trim())?.trim() ?? "Notice";
       return folded("chat-compact chat-notice", first.length > 96 ? `${first.slice(0, 95)}…` : first, turn.ts,
@@ -591,6 +602,12 @@ function createPaneChat({ paneId, document, fetchJson, isLinkablePath, onOpenPat
       const bubble = element(document, "div", { className: "chat-bubble" });
       if (images > 0) bubble.append(element(document, "p", { className: "chat-image-note", text: images === 1 ? "Pasted image" : `${images} pasted images` }));
       if (text) bubble.append(markdown(text));
+      // bash mode (`!`): the command the person ran and what it printed
+      for (const shell of turn.parts.filter((part) => part.kind === "shell")) {
+        bubble.append(element(document, "pre", { className: "chat-shell-command", text: `! ${shell.command}` }));
+        const printed = [shell.stdout, shell.stderr].filter((stream) => typeof stream === "string" && stream.length > 0).join("\n");
+        if (printed) bubble.append(element(document, "pre", { className: "chat-shell-output", text: printed }));
+      }
       // a long message folds to its first lines (chat-activity.js)
       if (foldsUserMessage(text)) {
         const open = openMessages.has(key);
@@ -615,7 +632,7 @@ function createPaneChat({ paneId, document, fetchJson, isLinkablePath, onOpenPat
         article.append(workBlock(turn, index === 0 ? key : `${key}~${index}`, work, live && index === liveAt, sections.length === 1));
       }
       for (const part of said) {
-        article.append(part.kind === "text" ? markdown(part.text) : planOf(part) !== null ? planCard(part, `${key}#${turn.parts.indexOf(part)}`) : fileCard(part));
+        article.append(part.kind === "text" ? markdown(part.text, part.failed ? "markdown chat-text-failed" : "markdown") : planOf(part) !== null ? planCard(part, `${key}#${turn.parts.indexOf(part)}`) : fileCard(part));
       }
     });
     const answer = sections.at(-1)?.answer ?? [];

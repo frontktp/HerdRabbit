@@ -51,6 +51,11 @@ The local-image rules of the chat's Markdown (`chatImageTarget` in `public/chat/
 (`wrapIndex` and `arrowAction` in `public/chat/image-viewer.js`, from `src/lib/imageViewer.ts`) are adapted
 from Ovis, https://github.com/devswha/ovis
 
+The reading of Claude Code's Code Mode in the chat (`src/conversation/claude-code-mode.mjs`, from
+`server/claude-code-mode.ts`) and the review of several answers read from a screen whose question tabs
+scrolled away, with its answer list (`claudeReviewAnswers` and `joinWrapped` in `src/prompt/claude.mjs`),
+are adapted from Ovis at revision `07bbd38`, https://github.com/devswha/ovis
+
 MIT License. Copyright (c) 2026 devswha. Same permission notice and warranty disclaimer as above.
 
 ## xterm.js and its addons
