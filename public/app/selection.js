@@ -38,7 +38,7 @@ export function createSelection(deps) {
     api, transferRequest, completeNotificationRelay, restoreNotificationTarget,
     resetInputHistoryNavigation, syncComposerDraft, syncAttachAvailability, clearKeyModifiers, syncSendButton,
     agentMark, viewFile, revealInFiles, refreshBrowseFolder, showTerminalView, syncTerminalFind,
-    closeMobileSidebar, renameIsOpen, renderNavigation, setConnection, pruneViewSplit, renderPaneViews,
+    closeMobileSidebar, renameIsOpen, renderNavigation, setConnection, pruneViewSplit, showViewSplitOf, renderPaneViews,
     renderTerminalStatus, setFeedback = () => {},
   } = deps;
 
@@ -264,6 +264,8 @@ export function createSelection(deps) {
     notificationNavigation.pendingPaneId = plan.pendingPaneId;
     if (plan.remember) writePanePreference(panePreferenceStorage, plan.remember);
     if (plan.adopted) {
+      // In a view split, the split comes on screen, as from the pane's sidebar row.
+      showViewSplitOf(plan.selectedPaneId);
       dropPaneFromAddress();
       closeMobileSidebar();
     }

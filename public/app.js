@@ -947,6 +947,7 @@ const {
   renderNavigation: (...args) => renderNavigation(...args),
   setConnection: (...args) => setConnection(...args),
   pruneViewSplit: (...args) => pruneViewSplit(...args),
+  showViewSplitOf: (...args) => showViewSplitOf(...args),
   renderPaneViews: (...args) => renderPaneViews(...args),
   renderTerminalStatus: (...args) => renderTerminalStatus(...args),
   get snapshotSettled() { return snapshotSettled; },
@@ -1030,7 +1031,7 @@ let lateChatLens = null;
 const {
   SEPARATE_ICON, EVEN_ICON,
   paneTabId, canLayOut, paneGrid, viewGrid, shownGrid, pruneViewSplit,
-  renameViewSplits, viewSplitMark, openViewSplitOf,
+  renameViewSplits, viewSplitMark, openViewSplitOf, showViewSplitOf,
   dropOnPane, paneDropTargets, renderPaneViews, selectPane,
   splitSessionName, splitSessionButton, splitDisclosureButton, splitPaneRow,
   evenOutLayout, separateSplitSession,
