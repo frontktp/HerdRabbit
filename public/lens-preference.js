@@ -3,7 +3,7 @@
 // The last one chosen is kept per pane; a pane never chosen for opens in the
 // lens Settings → Chat → "Open panes in" names, and on Auto in Chat on a
 // phone-sized or touch layout and in Terminal on a desktop.
-import { agentNamesWith, listOfNames, productNamesWith } from "./agents.js?v=1.4.69";
+import { agentNamesWith, listOfNames, productNamesWith } from "./agents.js?v=1.4.70";
 
 export const LENS_STORAGE_KEY = "herdrbridge-pane-lens";
 export const LENSES = Object.freeze(["chat", "terminal"]);

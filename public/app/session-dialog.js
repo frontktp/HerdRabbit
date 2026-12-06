@@ -1,9 +1,9 @@
-import { createElement } from "./dom.js?v=1.4.69";
-import { idOf } from "./snapshot.js?v=1.4.69";
-import { sessionChoiceLabel, sessionChoiceParts } from "../agents.js?v=1.4.69";
-import { createAgentPicker } from "./agent-picker.js?v=1.4.69";
-import { createFolderField, workspaceFolder } from "./folder-field.js?v=1.4.69";
-import { createWorkspace } from "./project-dialog.js?v=1.4.69";
+import { createElement } from "./dom.js?v=1.4.70";
+import { idOf } from "./snapshot.js?v=1.4.70";
+import { sessionChoiceLabel, sessionChoiceParts } from "../agents.js?v=1.4.70";
+import { createAgentPicker } from "./agent-picker.js?v=1.4.70";
+import { createFolderField, workspaceFolder } from "./folder-field.js?v=1.4.70";
+import { createWorkspace } from "./project-dialog.js?v=1.4.70";
 
 // The "New tab" dialog. The + at the top of the sidebar opens it on the
 // workspace on show (the first machine's first workspace when nothing is),

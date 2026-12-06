@@ -1,15 +1,15 @@
-import { createElement } from "./dom.js?v=1.4.69";
-import { appVersionText, createUpdatePanel, runSummary } from "../app-update.js?v=1.4.69";
-import { writeGridFit } from "../terminal-preference.js?v=1.4.69";
-import { applicationServerKeyBytes, pushButtonPresentation } from "../push-notifications.js?v=1.4.69";
-import { OPEN_PANES_IN, readOpenPanesIn, writeOpenPanesIn } from "../lens-preference.js?v=1.4.69";
-import { CHAT_WIDTHS, readChatWidth, writeChatWidth } from "../chat-width-preference.js?v=1.4.69";
-import { readHtmlInternet, readHtmlScripts, writeHtmlInternet, writeHtmlScripts } from "../files-preference.js?v=1.4.69";
-import { notificationStateText, settingsPageList, settingsPageTitle, updateBadges } from "../settings-pages.js?v=1.4.69";
-import { herdrVersionText } from "../ui-model.js?v=1.4.69";
-import { createPluginsPage } from "./plugins.js?v=1.4.69";
-import { createHerdrSettingsPage } from "./herdr-settings.js?v=1.4.69";
-import { createPcAccess } from "./pc-access.js?v=1.4.69";
+import { createElement } from "./dom.js?v=1.4.70";
+import { appVersionText, createUpdatePanel, runSummary } from "../app-update.js?v=1.4.70";
+import { writeGridFit } from "../terminal-preference.js?v=1.4.70";
+import { applicationServerKeyBytes, pushButtonPresentation } from "../push-notifications.js?v=1.4.70";
+import { OPEN_PANES_IN, readOpenPanesIn, writeOpenPanesIn } from "../lens-preference.js?v=1.4.70";
+import { CHAT_WIDTHS, readChatWidth, writeChatWidth } from "../chat-width-preference.js?v=1.4.70";
+import { readHtmlInternet, readHtmlScripts, writeHtmlInternet, writeHtmlScripts } from "../files-preference.js?v=1.4.70";
+import { notificationStateText, settingsPageList, settingsPageTitle, updateBadges } from "../settings-pages.js?v=1.4.70";
+import { herdrVersionText } from "../ui-model.js?v=1.4.70";
+import { createPluginsPage } from "./plugins.js?v=1.4.70";
+import { createHerdrSettingsPage } from "./herdr-settings.js?v=1.4.70";
+import { createPcAccess } from "./pc-access.js?v=1.4.70";
 
 // What each "Open panes in" choice does, under the choice.
 const OPEN_PANES_IN_HINTS = Object.freeze({
