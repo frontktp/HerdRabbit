@@ -343,6 +343,16 @@ export function createPaneViews(deps) {
     return true;
   }
 
+  // A notification's pane opens as its sidebar row does: the split it is a
+  // tile of (this window's, else a kept one) comes on screen, even one left
+  // for a pane alone or none open in this window yet; false when it is in
+  // none, and the pane opens alone. The caller has selected the pane.
+  function showViewSplitOf(paneId) {
+    if (!viewTiles(viewSplit.tree).includes(paneId) && !openViewSplitOf(paneId)) return false;
+    setViewSplit(viewSplit.tree, true);
+    return true;
+  }
+
   // The sidebar's mark for `paneId`: the number and colour of its split, the
   // names of the split's panes, and whether it is the split on screen; null
   // for a pane in none.
@@ -1310,7 +1320,7 @@ export function createPaneViews(deps) {
   return {
     SEPARATE_ICON, EVEN_ICON,
     paneTabId, canLayOut, paneLayout, paneGrid, viewGrid, shownGrid, pruneViewSplit,
-    renameViewSplits, viewSplitMark, openViewSplitOf,
+    renameViewSplits, viewSplitMark, openViewSplitOf, showViewSplitOf,
     dropOnPane, paneDropTargets, renderPaneViews, selectPane,
     splitSessionName, splitSessionButton, splitDisclosureButton, splitPaneRow,
     evenOutLayout, separateSplitSession,
