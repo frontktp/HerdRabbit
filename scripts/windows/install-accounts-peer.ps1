@@ -8,6 +8,8 @@
 #   2. registers the scheduled task "HerdRabbit accounts peer", started at boot
 #      and at sign-in, without a window or a stored password (S4U);
 #   3. starts it, listening on this PC's Tailscale address only.
+# -Herdr also serves this PC's Herdr sessions (workspaces, tabs, terminals):
+# the allowed PC's page can then run commands here.
 # -Uninstall removes the task and the rule.
 
 param(
@@ -15,6 +17,7 @@ param(
   [int]$Port = 38788,
   [string]$TailnetIp,
   [string]$TailnetName,
+  [switch]$Herdr,
   [switch]$Uninstall
 )
 
@@ -44,6 +47,10 @@ $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $node = (Get-Command node -ErrorAction Stop).Source
 $arguments = @('"' + (Join-Path $repo 'bin\accounts-peer.mjs') + '"', '--host', $TailnetIp, '--port', $Port, '--allow', ($AllowFrom -join ','))
 if ($TailnetName) { $arguments += @('--name', $TailnetName) }
+if ($Herdr) {
+  if (-not (Get-Command herdr -ErrorAction SilentlyContinue)) { throw 'herdr is not installed (or not on PATH). Install Herdr for Windows first.' }
+  $arguments += '--herdr'
+}
 
 if (-not (Test-Path (Join-Path $repo 'node_modules'))) {
   Push-Location $repo

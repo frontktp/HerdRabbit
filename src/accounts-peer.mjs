@@ -20,10 +20,12 @@ import { PeerIdentity } from "./peer-identity.mjs";
 // own (src/peer-server.mjs, src/peer-identity.mjs): only /api/link/, only
 // from the addresses allowed, only under this PC's own address, no browsers.
 
-export const ACCOUNTS_PEER_USAGE = `Usage: herdrabbit-accounts-peer --host <this PC's tailnet IP> --allow <hub IP>[,<hub IP>...] [--port ${DEFAULT_PEER_PORT}] [--name <tailnet name>]
+export const ACCOUNTS_PEER_USAGE = `Usage: herdrabbit-accounts-peer --host <this PC's tailnet IP> --allow <hub IP>[,<hub IP>...] [--port ${DEFAULT_PEER_PORT}] [--name <tailnet name>] [--herdr]
 
 Lets the HerdRabbit page of the PCs allowed show and switch this PC's AI
-accounts (Connect PC on that page). Each option may also come from the
+accounts (Connect PC on that page). With --herdr it also serves this PC's
+Herdr sessions (Herdr for Windows): workspaces, tabs and terminals, which
+lets that page run commands here. Each option may also come from the
 environment: HERDR_WEB_PEER_HOST, HERDR_WEB_PEER_ADDRESSES, HERDR_WEB_PEER_PORT.`;
 
 // What linkRoutes asks of Herdr. With no Herdr there are no sessions, and
@@ -44,6 +46,7 @@ export function parsePeerArguments(argv, env = process.env) {
     port: env.HERDR_WEB_PEER_PORT ? Number(env.HERDR_WEB_PEER_PORT) : DEFAULT_PEER_PORT,
     allow: list(env.HERDR_WEB_PEER_ADDRESSES),
     names: [],
+    herdr: false,
     help: false,
   };
   for (let index = 0; index < argv.length; index += 1) {
@@ -53,6 +56,7 @@ export function parsePeerArguments(argv, env = process.env) {
     else if (flag === "--port") options.port = Number(value());
     else if (flag === "--allow") options.allow = list(value());
     else if (flag === "--name") options.names.push(value());
+    else if (flag === "--herdr") options.herdr = true;
     else if (flag === "--help" || flag === "-h") options.help = true;
     else throw new Error(`Unknown option ${argv[index]}`);
   }
@@ -74,7 +78,21 @@ export async function runningAgents(adapters, running = runningProcesses) {
   return found;
 }
 
-export async function createAccountsPeer({ host, allow, names = [], env = process.env, running = runningProcesses, logger = console }) {
+// The real Herdr client and terminal attaches, loaded only when asked: they
+// need Herdr installed and node-pty, which the accounts alone do not.
+async function herdrBackend(env) {
+  const [{ HerdrBridgeClient }, { AttachedClaudePanes }, { loadNodePty, nodePtySpawner }, { linkAttachSockets }] = await Promise.all([
+    import("./herdr-bridge-client.mjs"), import("./pane-attach.mjs"), import("./pane-attachments.mjs"), import("./link-attach.mjs"),
+  ]);
+  const client = new HerdrBridgeClient({ binary: env.HERDR_BIN || "herdr", timeoutMs: 10_000, attachedPanes: new AttachedClaudePanes() });
+  const pty = await loadNodePty();
+  const attach = pty
+    ? linkAttachSockets({ terminalTarget: (paneId, timeoutMs) => client.terminalTarget(paneId, timeoutMs), spawnPty: nodePtySpawner(pty) })
+    : null;
+  return { client, attach };
+}
+
+export async function createAccountsPeer({ host, allow, names = [], herdr = false, env = process.env, running = runningProcesses, logger = console }) {
   const version = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8")).version;
   const adapters = [claudeAdapter, codexAdapter];
   const directory = accountsDirectory(env);
@@ -85,9 +103,11 @@ export async function createAccountsPeer({ host, allow, names = [], env = proces
     runningAgents: () => runningAgents(adapters, running),
     usage: new AiUsage({ directory: join(dirname(directory), "ai-usage"), env }),
   });
+  const { client, attach } = herdr ? await herdrBackend(env) : { client: NO_HERDR, attach: null };
   return createPeerServer({
     peer: new PeerIdentity({ addresses: allow }),
-    link: linkRoutes({ client: NO_HERDR, aiAccounts, version, serverName: hostname() }),
+    link: linkRoutes({ client, aiAccounts, attach, version, serverName: hostname() }),
+    attach,
     hostNames: () => [host, ...names],
     logger,
   });

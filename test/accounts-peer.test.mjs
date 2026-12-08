@@ -29,7 +29,7 @@ async function windowsPc(t, { allow = ["127.0.0.1"], running = async () => [] } 
 
 test("arguments: the port is opened on one address, to the PCs named", () => {
   assert.deepEqual(parsePeerArguments(["--host", "100.1.2.3", "--allow", "100.9.9.9, 100.8.8.8", "--name", "pc.ts.net"], {}),
-    { host: "100.1.2.3", port: 38_788, allow: ["100.9.9.9", "100.8.8.8"], names: ["pc.ts.net"], help: false });
+    { host: "100.1.2.3", port: 38_788, allow: ["100.9.9.9", "100.8.8.8"], names: ["pc.ts.net"], herdr: false, help: false });
   assert.deepEqual(parsePeerArguments([], { HERDR_WEB_PEER_HOST: "100.1.2.3", HERDR_WEB_PEER_ADDRESSES: "100.9.9.9", HERDR_WEB_PEER_PORT: "40000" }).port, 40_000);
   assert.throws(() => parsePeerArguments(["--allow", "100.9.9.9"], {}), /--host is required/u);
   assert.throws(() => parsePeerArguments(["--host", "0.0.0.0", "--allow", "100.9.9.9"], {}), /one address/u);
