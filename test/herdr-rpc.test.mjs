@@ -129,3 +129,11 @@ test("a timeout that fires while the socket is still opening ends the call and c
   await new Promise((resolve) => setTimeout(resolve, 120));
   assert.equal(opened.destroyed, true);
 });
+
+test("on Windows Herdr's socket path is reached as the named pipe of that name", async () => {
+  const { herdrSocketAddress } = await import("../src/herdr-socket.mjs");
+  assert.equal(herdrSocketAddress("C:\\Users\\a\\AppData\\Roaming\\herdr\\herdr.sock", "win32"),
+    "\\\\.\\pipe\\C:\\Users\\a\\AppData\\Roaming\\herdr\\herdr.sock");
+  assert.equal(herdrSocketAddress("\\\\.\\pipe\\already", "win32"), "\\\\.\\pipe\\already");
+  assert.equal(herdrSocketAddress("/run/user/1000/herdr.sock", "linux"), "/run/user/1000/herdr.sock");
+});

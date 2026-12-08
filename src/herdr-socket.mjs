@@ -6,7 +6,16 @@ import { createConnection } from "node:net";
 
 // `openSocket` is the test seam; it may return a socket or a promise of one.
 export function connectHerdrSocket(socketPath, openSocket) {
-  return openSocket ? openSocket(socketPath) : createConnection(socketPath);
+  return openSocket ? openSocket(socketPath) : createConnection(herdrSocketAddress(socketPath));
+}
+
+// Herdr on Windows names its socket by a path, but listens on the named pipe
+// of that name (interprocess's GenericNamespaced) and leaves only a marker
+// file at the path, which Node cannot connect to (ENOTSOCK).
+export function herdrSocketAddress(socketPath, platform = process.platform) {
+  const lower = socketPath.toLowerCase();
+  if (platform !== "win32" || lower.startsWith("\\\\.\\pipe\\") || lower.startsWith("\\\\?\\pipe\\")) return socketPath;
+  return `\\\\.\\pipe\\${socketPath}`;
 }
 
 // Runs `action` now if the socket is up, else when it connects.
