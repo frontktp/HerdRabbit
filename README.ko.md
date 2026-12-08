@@ -61,6 +61,14 @@ bin\herdrabbit-accounts usage           # 세션·주간 사용량
 
 `bin` 폴더를 `PATH`에 넣으면 어디서나 `herdrabbit-accounts`로 실행합니다. 다른 CLI는 `--cli codex`처럼 고릅니다. 그 CLI가 실행 중이면 `switch`는 멈추고 알려 줍니다. 먼저 닫거나, `--force`로 전환한 뒤 바로 다시 시작하세요. 실행 중인 CLI는 이전 계정을 계속 쓰고, 로그인을 갱신할 때 이전 계정을 다시 써 넣을 수 있습니다. macOS의 Claude Code는 로그인을 키체인에 두므로 전환할 수 없습니다.
 
+다른 PC의 HerdRabbit 페이지에서 이 PC의 계정을 보고 전환하려면, AI 계정만 응답하는 Connect PC 포트를 띄웁니다(Herdr 불필요, 처음 한 번 `npm install --omit=dev`):
+
+```powershell
+bin\herdrabbit-accounts-peer --host <이 PC의 tailnet IP> --allow <그 PC의 tailnet IP>
+```
+
+그 페이지에서 이 PC 줄 `⋯` → **Connect PC…** → `http://<이 PC의 tailnet IP>:38788`을 추가합니다. 세션은 없고 **AI accounts**에서 목록·전환·사용량이 됩니다. 새 계정은 이 PC에서 `add`로 추가합니다. 페이지에서 로그인하려면 터미널이 필요한데, 그건 Herdr가 있어야 합니다.
+
 ## 업데이트
 
 비밀번호를 정해 두면 **⚙ Settings → Plugins**에서 모든 PC의 HerdRabbit을(자신의 줄, 또는 플러그인과 함께 **Update all**로, HerdRabbit은 마지막), **⚙ Settings → Herdr**에서 Herdr를 업데이트합니다. 비밀번호가 없으면 **⚙ Settings → About**에서 이 PC의 HerdRabbit을 업데이트하고 Herdr의 Update 창을 엽니다. 페이지를 열 때마다, 또는 **Check for updates**를 누르면 확인합니다.

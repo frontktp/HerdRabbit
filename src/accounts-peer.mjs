@@ -1,0 +1,94 @@
+import { readFile } from "node:fs/promises";
+import { hostname } from "node:os";
+import { dirname, join } from "node:path";
+import { AiAccounts } from "./ai-accounts.mjs";
+import { claudeAdapter, codexAdapter } from "./ai-account-adapters.mjs";
+import { accountsDirectory, runningProcesses } from "./ai-accounts-cli.mjs";
+import { AiUsage } from "./ai-usage.mjs";
+import { DEFAULT_PEER_PORT } from "./link-protocol.mjs";
+import { linkRoutes } from "./link-server.mjs";
+import { createPeerServer } from "./peer-server.mjs";
+import { PeerIdentity } from "./peer-identity.mjs";
+
+// A Connect PC port with nothing behind it but AI accounts, for a PC that
+// cannot run Herdr (Windows). A hub adds it like any other PC: its row shows
+// no sessions, and its AI accounts dialog lists, saves, switches, removes and
+// reads usage here. Signing in to a new account opens a terminal on the PC,
+// which needs Herdr, so that is done with bin/ai-accounts.mjs add instead.
+//
+// Everything that keeps the port closed to anyone else is the full server's
+// own (src/peer-server.mjs, src/peer-identity.mjs): only /api/link/, only
+// from the addresses allowed, only under this PC's own address, no browsers.
+
+export const ACCOUNTS_PEER_USAGE = `Usage: herdrabbit-accounts-peer --host <this PC's tailnet IP> --allow <hub IP>[,<hub IP>...] [--port ${DEFAULT_PEER_PORT}] [--name <tailnet name>]
+
+Lets the HerdRabbit page of the PCs allowed show and switch this PC's AI
+accounts (Connect PC on that page). Each option may also come from the
+environment: HERDR_WEB_PEER_HOST, HERDR_WEB_PEER_ADDRESSES, HERDR_WEB_PEER_PORT.`;
+
+// What linkRoutes asks of Herdr. With no Herdr there are no sessions, and
+// every other route finds no method and is refused.
+export const NO_HERDR = Object.freeze({
+  async snapshot() {
+    return { herdr_sessions: [], workspaces: [], tabs: [], panes: [], agents: [] };
+  },
+});
+
+function list(value) {
+  return String(value ?? "").split(",").map((item) => item.trim()).filter(Boolean);
+}
+
+export function parsePeerArguments(argv, env = process.env) {
+  const options = {
+    host: env.HERDR_WEB_PEER_HOST ?? null,
+    port: env.HERDR_WEB_PEER_PORT ? Number(env.HERDR_WEB_PEER_PORT) : DEFAULT_PEER_PORT,
+    allow: list(env.HERDR_WEB_PEER_ADDRESSES),
+    names: [],
+    help: false,
+  };
+  for (let index = 0; index < argv.length; index += 1) {
+    const [flag, inline] = argv[index].split(/=(.*)/su);
+    const value = () => inline ?? argv[(index += 1)];
+    if (flag === "--host") options.host = value();
+    else if (flag === "--port") options.port = Number(value());
+    else if (flag === "--allow") options.allow = list(value());
+    else if (flag === "--name") options.names.push(value());
+    else if (flag === "--help" || flag === "-h") options.help = true;
+    else throw new Error(`Unknown option ${argv[index]}`);
+  }
+  if (options.help) return options;
+  if (!options.host) throw new Error("--host is required: this PC's tailnet IP, so the port is not open on other networks.");
+  if (["0.0.0.0", "::", ""].includes(options.host)) throw new Error("--host must be one address, not every address.");
+  if (options.allow.length === 0) throw new Error("--allow is required: the tailnet IP of the PC whose page connects here.");
+  if (!Number.isInteger(options.port) || options.port < 1 || options.port > 65_535) throw new Error("--port must be 1-65535.");
+  return options;
+}
+
+// Which CLI runs, by process: a switch asks before replacing a sign-in a
+// running copy still uses, as the page does for Herdr panes.
+export async function runningAgents(adapters, running = runningProcesses) {
+  const found = [];
+  for (const adapter of adapters) {
+    for (const pid of await running(adapter.id)) found.push({ agent: adapter.id, paneId: `pid ${pid}`, label: null });
+  }
+  return found;
+}
+
+export async function createAccountsPeer({ host, allow, names = [], env = process.env, running = runningProcesses, logger = console }) {
+  const version = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8")).version;
+  const adapters = [claudeAdapter, codexAdapter];
+  const directory = accountsDirectory(env);
+  const aiAccounts = new AiAccounts({
+    directory,
+    adapters,
+    env,
+    runningAgents: () => runningAgents(adapters, running),
+    usage: new AiUsage({ directory: join(dirname(directory), "ai-usage"), env }),
+  });
+  return createPeerServer({
+    peer: new PeerIdentity({ addresses: allow }),
+    link: linkRoutes({ client: NO_HERDR, aiAccounts, version, serverName: hostname() }),
+    hostNames: () => [host, ...names],
+    logger,
+  });
+}
