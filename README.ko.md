@@ -67,6 +67,8 @@ bin\herdrabbit-accounts usage           # 세션·주간 사용량
 bin\herdrabbit-accounts-peer --host <이 PC의 tailnet IP> --allow <그 PC의 tailnet IP>
 ```
 
+계속 켜 두려면(방화벽 규칙, 부팅 때 시작하는 작업) 관리자 PowerShell에서 대신 `powershell -ExecutionPolicy Bypass -File scripts\windows\install-accounts-peer.ps1 -AllowFrom <그 PC의 tailnet IP>`를 실행합니다(`-Uninstall`로 둘 다 제거).
+
 그 페이지에서 이 PC 줄 `⋯` → **Connect PC…** → `http://<이 PC의 tailnet IP>:38788`을 추가합니다. 세션은 없고 **AI accounts**에서 목록·전환·사용량이 됩니다. 새 계정은 이 PC에서 `add`로 추가합니다. 페이지에서 로그인하려면 터미널이 필요한데, 그건 Herdr가 있어야 합니다.
 
 ## 업데이트

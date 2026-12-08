@@ -67,6 +67,8 @@ To show and switch this PC's accounts from another PC's HerdRabbit page, run a C
 bin\herdrabbit-accounts-peer --host <this PC's tailnet IP> --allow <that PC's tailnet IP>
 ```
 
+To keep it running (firewall rule and a task started at boot), run in an administrator PowerShell instead: `powershell -ExecutionPolicy Bypass -File scripts\windows\install-accounts-peer.ps1 -AllowFrom <that PC's tailnet IP>` (`-Uninstall` removes both).
+
 Then on that page: this PC's row `⋯` → **Connect PC…** → `http://<this PC's tailnet IP>:38788`. Its row has no sessions; **AI accounts** lists, switches and shows usage. Add new accounts here with `add`: signing in from the page opens a terminal, which needs Herdr.
 
 ## Update
