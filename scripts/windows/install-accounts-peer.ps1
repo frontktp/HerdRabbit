@@ -67,15 +67,24 @@ $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType S4U -Ru
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
   -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -MultipleInstances IgnoreNew
 Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+# the old copy lets go of the port a moment after it is stopped; starting the
+# new one before that ends it at once (address in use)
+foreach ($i in 1..20) {
+  if (-not (Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue)) { break }
+  Start-Sleep -Milliseconds 500
+}
 Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $triggers -Principal $principal -Settings $settings -Force | Out-Null
 Start-ScheduledTask -TaskName $TaskName
-Start-Sleep -Seconds 3
-
-$listening = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue
+$listening = $null
+foreach ($i in 1..20) {
+  $listening = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue
+  if ($listening) { break }
+  Start-Sleep -Milliseconds 500
+}
 if ($listening) {
   "Listening on http://${TailnetIp}:$Port, allowed from $($AllowFrom -join ', ')."
   "On that PC's HerdRabbit page: this PC's row ... -> Connect PC... -> http://${TailnetIp}:$Port"
 } else {
   "The task started but nothing listens on $Port yet. Run it by hand to see why:"
-  "  node `"$repo\bin\accounts-peer.mjs`" $($arguments[1..($arguments.Count - 1)] -join ' ')"
+  "  node $($arguments -join ' ')"
 }
