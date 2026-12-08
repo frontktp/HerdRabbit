@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { chmod, mkdir, readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { DEFAULT_ADAPTERS } from "./ai-account-adapters.mjs";
-import { InputValidationError } from "./herdr-client.mjs";
+import { InputValidationError } from "./input-validation-error.mjs";
 
 // One machine, one active sign-in per CLI. Saved accounts are copies of a
 // CLI's credential files kept in a private directory; switching copies one back.

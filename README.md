@@ -45,6 +45,22 @@ With HerdRabbit on several PCs, one PC's page can show the others' sessions too.
 
 It is one-way: B shows up on A's page, and B keeps its own page. More in the guide: [Connect PC](docs/guide.md#other-pcs-running-herdrabbit-connect-pc).
 
+## AI accounts from a terminal (Windows too)
+
+`bin/ai-accounts.mjs` switches Claude Code (and Codex, Antigravity CLI, Kiro CLI on Linux) accounts without Herdr or the page, so it also works on Windows, where Herdr does not run. It needs only Node.js 22+; no `npm install`. It keeps sign-ins in the same folder as the page's **AI accounts**.
+
+```powershell
+git clone https://github.com/frontktp/HerdRabbit.git
+cd HerdRabbit
+bin\herdrabbit-accounts list            # on Linux/macOS: node bin/ai-accounts.mjs list
+bin\herdrabbit-accounts save            # save the account signed in now
+bin\herdrabbit-accounts add             # sign in to another account, apart from this one
+bin\herdrabbit-accounts switch 2        # a number from list, or an email
+bin\herdrabbit-accounts usage           # session and weekly limits
+```
+
+Add the `bin` folder to `PATH` to run `herdrabbit-accounts` from anywhere. `--cli codex` picks another CLI. While the CLI is running, `switch` stops and says so: close it first, or pass `--force` and restart it right after. A running copy keeps the old account and may write it back when it refreshes its sign-in. macOS Claude Code keeps its sign-in in the Keychain and cannot be switched.
+
 ## Update
 
 With a password set, **⚙ Settings → Plugins** updates HerdRabbit (its own row, or **Update all** with the plugins, HerdRabbit last) and **⚙ Settings → Herdr** updates Herdr, on every PC; without one, **⚙ Settings → About** updates this PC's HerdRabbit and opens Herdr's Update window. It checks each time the page opens, or when you press **Check for updates**.

@@ -45,6 +45,22 @@ herdr plugin install jwgung/HerdRabbit
 
 한 방향입니다. A의 페이지에 B가 나타나고, B의 페이지는 그대로입니다. 자세한 내용: [Connect PC](docs/guide.ko.md#herdrabbit이-도는-다른-pc-connect-pc).
 
+## 터미널에서 AI 계정 전환 (Windows 포함)
+
+`bin/ai-accounts.mjs`는 Herdr나 페이지 없이 Claude Code 계정을 전환합니다(Codex, Antigravity CLI, Linux의 Kiro CLI도 됩니다). Herdr가 돌지 않는 Windows에서도 쓸 수 있습니다. Node.js 22 이상만 있으면 되고 `npm install`은 필요 없습니다. 로그인은 페이지의 **AI accounts**와 같은 폴더에 저장합니다.
+
+```powershell
+git clone https://github.com/frontktp/HerdRabbit.git
+cd HerdRabbit
+bin\herdrabbit-accounts list            # Linux·macOS는 node bin/ai-accounts.mjs list
+bin\herdrabbit-accounts save            # 지금 로그인한 계정 저장
+bin\herdrabbit-accounts add             # 지금 계정과 따로 떨어진 곳에서 다른 계정 로그인
+bin\herdrabbit-accounts switch 2        # list의 번호나 이메일
+bin\herdrabbit-accounts usage           # 세션·주간 사용량
+```
+
+`bin` 폴더를 `PATH`에 넣으면 어디서나 `herdrabbit-accounts`로 실행합니다. 다른 CLI는 `--cli codex`처럼 고릅니다. 그 CLI가 실행 중이면 `switch`는 멈추고 알려 줍니다. 먼저 닫거나, `--force`로 전환한 뒤 바로 다시 시작하세요. 실행 중인 CLI는 이전 계정을 계속 쓰고, 로그인을 갱신할 때 이전 계정을 다시 써 넣을 수 있습니다. macOS의 Claude Code는 로그인을 키체인에 두므로 전환할 수 없습니다.
+
 ## 업데이트
 
 비밀번호를 정해 두면 **⚙ Settings → Plugins**에서 모든 PC의 HerdRabbit을(자신의 줄, 또는 플러그인과 함께 **Update all**로, HerdRabbit은 마지막), **⚙ Settings → Herdr**에서 Herdr를 업데이트합니다. 비밀번호가 없으면 **⚙ Settings → About**에서 이 PC의 HerdRabbit을 업데이트하고 Herdr의 Update 창을 엽니다. 페이지를 열 때마다, 또는 **Check for updates**를 누르면 확인합니다.

@@ -12,6 +12,7 @@ import {
   worktreeList, worktreeOpened, worktreeRemoved,
 } from "./herdr-worktrees.mjs";
 import { PLUGIN_ID } from "./config.mjs";
+import { InputValidationError } from "./input-validation-error.mjs";
 
 const execFileAsync = promisify(execFile);
 // Herdr IDs may contain letters (for example wB:p1). Require the exact end
@@ -38,12 +39,7 @@ const WORKTREE_BRANCH_TIMEOUT_MS = 2_000;
 
 export const ALLOWED_KEYS = Object.freeze([...TERMINAL_KEYS, "ctrl+c", "shift+tab"]);
 
-export class InputValidationError extends Error {
-  constructor(message) {
-    super(message);
-    this.name = "InputValidationError";
-  }
-}
+export { InputValidationError };
 
 export class HerdrCommandError extends Error {
   constructor(message, { code = "herdr_command_failed", cause } = {}) {

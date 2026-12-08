@@ -1,7 +1,7 @@
 import { execFile, spawn } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import { AiAccountError } from "./ai-accounts.mjs";
-import { InputValidationError } from "./herdr-client.mjs";
+import { InputValidationError } from "./input-validation-error.mjs";
 
 // How much of its plan limits the signed-in account of each AI CLI has used.
 // Every CLI is asked itself -- Claude Code and Antigravity print /usage, Codex
