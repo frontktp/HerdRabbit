@@ -2,6 +2,7 @@
 // real pseudo-terminal per pane, shared by every browser that has the pane open.
 // Ported from herdr-web-ui (MIT), server/index.ts (attachments) and
 // server/pty/pty-host.mjs, without its Bun sidecar: node-pty runs in this process.
+import { homedir } from "node:os";
 import { AttachOutputTail, attachEnd, isAttachPreamble, isRefusing } from "./attach-output.mjs";
 import {
   OUTPUT_HARD_BYTES, OUTPUT_HIGH_BYTES, OUTPUT_STALL_MS, OutputWindow, ReplayBuffer,
@@ -558,7 +559,8 @@ export function nodePtySpawner(pty) {
       name: "xterm-256color",
       cols,
       rows,
-      cwd: process.env.HOME ?? "/",
+      // Windows has no HOME; its home folder is USERPROFILE (os.homedir)
+      cwd: process.env.HOME ?? homedir(),
       env: { ...process.env, ...env, TERM: "xterm-256color" },
     });
     let exited = false;

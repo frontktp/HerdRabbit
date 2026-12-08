@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import { dirname, join } from "node:path";
@@ -78,6 +79,22 @@ export async function runningAgents(adapters, running = runningProcesses) {
   return found;
 }
 
+// node-pty on Windows starts only a full path ("herdr" alone is "File not
+// found"), so the name is looked up once, as `where` would.
+export async function windowsExecutable(name, platform = process.platform, where = whereFirst) {
+  if (platform !== "win32") return name;
+  return (await where(name)) ?? name;
+}
+
+function whereFirst(name) {
+  return new Promise((done) => {
+    execFile("where", [name], { windowsHide: true, timeout: 10_000 }, (error, stdout) => {
+      const first = String(stdout ?? "").split(/\r?\n/u).map((line) => line.trim()).find((line) => /\.(exe|com)$/iu.test(line));
+      done(error && !first ? null : first ?? null);
+    });
+  });
+}
+
 // The real Herdr client and terminal attaches, loaded only when asked: they
 // need Herdr installed and node-pty, which the accounts alone do not.
 async function herdrBackend(env) {
@@ -85,11 +102,14 @@ async function herdrBackend(env) {
     import("./herdr-bridge-client.mjs"), import("./pane-attach.mjs"), import("./pane-attachments.mjs"), import("./link-attach.mjs"),
     import("./herdr-version.mjs"),
   ]);
-  const binary = env.HERDR_BIN || "herdr";
+  const binary = env.HERDR_BIN || await windowsExecutable("herdr");
   const client = new HerdrBridgeClient({ binary, timeoutMs: 10_000, attachedPanes: new AttachedClaudePanes() });
   let version = null;
   void readHerdrVersion(binary).then((read) => { version = read; }, () => {});
-  const pty = await loadNodePty();
+  // Herdr 0.9.5 for Windows refuses `terminal attach` ("direct terminal
+  // attach is not supported on Windows yet"). Without an attach the hub's
+  // not_found keeps the panes mirrored, which is what it can do there.
+  const pty = process.platform === "win32" ? null : await loadNodePty();
   const attach = pty
     ? linkAttachSockets({ terminalTarget: (paneId, timeoutMs) => client.terminalTarget(paneId, timeoutMs), spawnPty: nodePtySpawner(pty) })
     : null;

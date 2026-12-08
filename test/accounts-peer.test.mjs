@@ -95,3 +95,10 @@ test("running CLIs become the panes a switch warns about", async () => {
   ]);
   assert.deepEqual(await NO_HERDR.snapshot(), { herdr_sessions: [], workspaces: [], tabs: [], panes: [], agents: [] });
 });
+
+test("Windows: node-pty is given herdr's full path, found once", async () => {
+  const { windowsExecutable } = await import("../src/accounts-peer.mjs");
+  assert.equal(await windowsExecutable("herdr", "linux", async () => "never"), "herdr");
+  assert.equal(await windowsExecutable("herdr", "win32", async () => "C:\\h\\herdr.exe"), "C:\\h\\herdr.exe");
+  assert.equal(await windowsExecutable("herdr", "win32", async () => null), "herdr");
+});
