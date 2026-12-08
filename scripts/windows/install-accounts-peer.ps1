@@ -25,11 +25,19 @@ $ErrorActionPreference = 'Stop'
 $TaskName = 'HerdRabbit accounts peer'
 $RuleName = 'HerdRabbit accounts peer'
 
+# Ending the task leaves node running, so the peer itself is stopped too.
+function Stop-AccountsPeer {
+  Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+  Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" -ErrorAction SilentlyContinue |
+    Where-Object { $_.CommandLine -like '*accounts-peer.mjs*' } |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+}
+
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $admin) { throw 'Run this in an administrator PowerShell.' }
 
 if ($Uninstall) {
-  Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+  Stop-AccountsPeer
   Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
   Get-NetFirewallRule -DisplayName $RuleName -ErrorAction SilentlyContinue | Remove-NetFirewallRule
   "Removed the task and the firewall rule."
@@ -66,7 +74,7 @@ $triggers = @((New-ScheduledTaskTrigger -AtStartup), (New-ScheduledTaskTrigger -
 $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType S4U -RunLevel Limited
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
   -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -MultipleInstances IgnoreNew
-Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+Stop-AccountsPeer
 # the old copy lets go of the port a moment after it is stopped; starting the
 # new one before that ends it at once (address in use)
 foreach ($i in 1..20) {
