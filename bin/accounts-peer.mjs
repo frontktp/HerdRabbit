@@ -17,14 +17,30 @@ if (options.help) {
 }
 
 const server = await createAccountsPeer(options);
+// Started at boot, this often runs before Tailscale has its address (or while
+// a copy being replaced still holds the port): keep trying instead of ending,
+// since a scheduled task is not started again after it exits.
+const RETRY_MS = 5_000;
+const RETRIED = new Set(["EADDRNOTAVAIL", "EADDRINUSE", "EACCES"]);
+let waiting = null;
 server.on("error", (error) => {
-  process.stderr.write(`Could not open the Connect PC port: ${error.message}\n`);
+  if (!server.listening && RETRIED.has(error.code)) {
+    if (waiting !== error.code) process.stderr.write(`Waiting for http://${hostPort(options.host, options.port)} (${error.code}); trying every ${RETRY_MS / 1000}s.\n`);
+    waiting = error.code;
+    setTimeout(listen, RETRY_MS);
+    return;
+  }
+  process.stderr.write(`Connect PC port failed: ${error.message}\n`);
   process.exit(1);
 });
-server.listen(options.port, options.host, () => {
+function listen() {
+  server.listen(options.port, options.host);
+}
+server.on("listening", () => {
   console.log(`AI accounts Connect PC port: http://${hostPort(options.host, options.port)}`);
   console.log(`Allowed: ${options.allow.join(", ")}. On that PC's page: ⋯ → Connect PC… → this address.`);
 });
+listen();
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.on(signal, () => {
     server.close();

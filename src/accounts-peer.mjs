@@ -103,7 +103,18 @@ async function herdrBackend(env) {
     import("./herdr-version.mjs"),
   ]);
   const binary = env.HERDR_BIN || await windowsExecutable("herdr");
-  const client = new HerdrBridgeClient({ binary, timeoutMs: 10_000, attachedPanes: new AttachedClaudePanes() });
+  // Herdr is not running until someone opens it after a restart. Its PC then
+  // shows no sessions rather than failing, so its AI accounts still answer.
+  class HerdrWhenRunning extends HerdrBridgeClient {
+    async snapshot() {
+      try {
+        return await super.snapshot();
+      } catch {
+        return NO_HERDR.snapshot();
+      }
+    }
+  }
+  const client = new HerdrWhenRunning({ binary, timeoutMs: 10_000, attachedPanes: new AttachedClaudePanes() });
   let version = null;
   void readHerdrVersion(binary).then((read) => { version = read; }, () => {});
   // Herdr 0.9.5 for Windows refuses `terminal attach` ("direct terminal
