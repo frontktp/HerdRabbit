@@ -59,6 +59,8 @@ bin\herdrabbit-accounts switch 2        # list의 번호나 이메일
 bin\herdrabbit-accounts usage           # 세션·주간 사용량
 ```
 
+Windows에서는 `bin\herdrabbit-switch.cmd`를 더블클릭하면 메뉴가 뜹니다. 계정 목록을 보여 주고, 번호를 넣으면 그 계정으로 바꾸며, 추가·저장·사용량 보기도 됩니다.
+
 `bin` 폴더를 `PATH`에 넣으면 어디서나 `herdrabbit-accounts`로 실행합니다. 다른 CLI는 `--cli codex`처럼 고릅니다. 그 CLI가 실행 중이면 `switch`는 멈추고 알려 줍니다. 먼저 닫거나, `--force`로 전환한 뒤 바로 다시 시작하세요. 실행 중인 CLI는 이전 계정을 계속 쓰고, 로그인을 갱신할 때 이전 계정을 다시 써 넣을 수 있습니다. macOS의 Claude Code는 로그인을 키체인에 두므로 전환할 수 없습니다.
 
 다른 PC의 HerdRabbit 페이지에서 이 PC의 계정을 보고 전환하려면, AI 계정만 응답하는 Connect PC 포트를 띄웁니다(Herdr 불필요, 처음 한 번 `npm install --omit=dev`):

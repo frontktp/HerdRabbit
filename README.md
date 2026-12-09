@@ -59,6 +59,8 @@ bin\herdrabbit-accounts switch 2        # a number from list, or an email
 bin\herdrabbit-accounts usage           # session and weekly limits
 ```
 
+On Windows, double-click `bin\herdrabbit-switch.cmd` for a menu: it lists the accounts, switches to the number you type, and can add, save or show usage.
+
 Add the `bin` folder to `PATH` to run `herdrabbit-accounts` from anywhere. `--cli codex` picks another CLI. While the CLI is running, `switch` stops and says so: close it first, or pass `--force` and restart it right after. A running copy keeps the old account and may write it back when it refreshes its sign-in. macOS Claude Code keeps its sign-in in the Keychain and cannot be switched.
 
 To show and switch this PC's accounts from another PC's HerdRabbit page, run a Connect PC port that serves only AI accounts (no Herdr needed; run `npm install --omit=dev` once):
