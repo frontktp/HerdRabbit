@@ -21,6 +21,7 @@ import {
 } from "../browse-preference.js?v=1.4.70";
 import { createSpeechButton, speechSupported } from "../speech-recognition.js?v=1.4.70";
 import { array, createElement } from "./dom.js?v=1.4.70";
+import { splitPath } from "../path-links.js?v=1.4.70";
 import { browseUrl, createFolderTree, isOpenableFolder } from "./folder-tree.js?v=1.4.70";
 
 // Files in and out of a machine: uploads, downloads and the uploads dialog,
@@ -860,7 +861,7 @@ export function createFiles({
   // folder is read from its row in the parent's listing.
   async function revealInFiles(filePath, name, server) {
     const generation = ++revealState.generation;
-    const folder = filePath.slice(0, filePath.lastIndexOf("/")) || "/";
+    const { folder } = splitPath(filePath);
     if (desktopMedia.matches) state.desktopSidebarCollapsed = false;
     else state.mobileSidebarOpen = true;
     syncSidebar();

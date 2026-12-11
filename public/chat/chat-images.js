@@ -16,7 +16,7 @@
 // shown in that chat.
 
 import { previewFor } from "../file-preview.js?v=1.4.70";
-import { trimTrailingSlashes } from "../path-links.js?v=1.4.70";
+import { isWindowsPath, trimTrailingSlashes } from "../path-links.js?v=1.4.70";
 
 // The ticket the file route issues: the same pattern the server matches.
 const TICKET = /^[A-Za-z0-9_-]{16,86}$/u;
@@ -42,8 +42,23 @@ const LOAD_AHEAD = "400px 0px";
 // same way (path.resolve, then realpath for the protected-path check), and
 // the viewer's title then names the file itself.
 export function resolveImagePath(path, cwd) {
-  if (typeof path !== "string" || path === "" || path.startsWith("~") || /^[a-z][a-z0-9+.-]*:/iu.test(path)) return null;
+  if (typeof path !== "string" || path === "" || path.startsWith("~")) return null;
+  if (/^[a-z][a-z0-9+.-]*:/iu.test(path) && !isWindowsPath(path)) return null;
   if (previewFor(path)?.kind !== "image") return null;
+  // A connected Windows PC's picture: `F:\\out\\a.png`, or one relative to a
+  // pane there (`F:\\sprlnd`), joined and tidied by Windows' rules.
+  if (isWindowsPath(path) || (!path.startsWith("/") && isWindowsPath(cwd))) {
+    const full = isWindowsPath(path) ? path : `${trimTrailingSlashes(cwd)}\\${path}`;
+    const [drive, ...rest] = full.split(/[\\/]/u);
+    if (!/^[A-Za-z]:$/u.test(drive)) return null;
+    const parts = [];
+    for (const part of rest) {
+      if (part === "" || part === ".") continue;
+      if (part === "..") parts.pop();
+      else parts.push(part);
+    }
+    return `${drive}\\${parts.join("\\")}`;
+  }
   let full = path;
   if (!path.startsWith("/")) {
     if (typeof cwd !== "string" || !cwd.startsWith("/")) return null;
@@ -136,7 +151,7 @@ export function createChatImages({ document = globalThis.document, context, view
     }
     if (url === null) { unavailable(holder); return; }
     const alt = holder.dataset.alt ?? "";
-    const name = path.split("/").pop();
+    const name = path.split(/[\\/]/u).pop();
     const picture = document.createElement("img");
     picture.className = "md-image-picture";
     picture.alt = alt || name;

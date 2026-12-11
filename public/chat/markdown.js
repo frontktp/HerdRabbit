@@ -12,7 +12,7 @@
 // as an HTML string builder. HTML blocks (markdownHtml.ts) are left out: an
 // agent's text keeps them as text.
 
-import { findPaths, isFileName, isQuotablePath, namesPath } from "../path-links.js?v=1.4.70";
+import { findPaths, isFileName, isQuotablePath, isWindowsPath, namesPath } from "../path-links.js?v=1.4.70";
 import { previewFor } from "../file-preview.js?v=1.4.70";
 
 // ---------------------------------------------------------------------------
@@ -62,6 +62,8 @@ export function markdownFileTarget(href) {
   if (value === "" || value.startsWith("#")) return null;
   const withoutAnchor = value.replace(/#.*$/u, "");
   const path = withoutAnchor.replace(/(?::\d+){1,2}$/u, "");
+  // `F:\\out\\a.png` is a Windows PC's file, not an `f:` address
+  if (isWindowsPath(path)) return path;
   if (path === "" || /^[a-z][a-z0-9+.-]*:/iu.test(path) || (path !== withoutAnchor && !/[./]/u.test(path))) return null;
   return path;
 }
@@ -69,20 +71,25 @@ export function markdownFileTarget(href) {
 // The local image an `![](…)` target names, as the agent wrote it (relative or
 // absolute, decoded once), or null. Only a file the file viewer would draw as
 // an image counts, and never an address: a remote or inline picture is not
-// loaded into the chat, and stays the link it was. A home (`~`) or a Windows
-// path cannot be resolved on the page, so it is refused too.
+// loaded into the chat, and stays the link it was. A home (`~`) cannot be
+// resolved on the page, so it is refused too. A Windows path written out in
+// full (`F:\\out\\chart.png`, a connected Windows PC's) is one, as `/…` is.
 //
 // Adapted from Ovis (MIT, Copyright (c) 2026 devswha), src/lib/markdownImages.ts.
 export function chatImageTarget(src) {
   const value = String(src ?? "").trim();
   if (value === "" || value.startsWith("//")) return null;
   let path;
-  if (/^[a-z][a-z0-9+.-]*:/iu.test(value)) {
+  if (/^[a-z][a-z0-9+.-]*:/iu.test(value) && !isWindowsPath(value)) {
     path = fileUriPath(value);
     if (path === null) return null;
   } else {
     // the target is URL-encoded, a literal `#` or `?` in a name included
     try { path = decodeURIComponent(value.replace(/[?#].*$/su, "")); } catch { return null; }
+  }
+  if (isWindowsPath(path) && !path.startsWith("\\\\")) {
+    if (/[\u0000-\u001f\u007f]/u.test(path) || /[\\/]$/u.test(path)) return null;
+    return previewFor(path)?.kind === "image" ? path : null;
   }
   if (path === "" || path.startsWith("//") || /^~|^[A-Za-z]:|\\|[\u0000-\u001f\u007f]/u.test(path)) return null;
   if (path.endsWith("/")) return null;

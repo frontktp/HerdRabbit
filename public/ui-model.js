@@ -1,4 +1,5 @@
 import { AGENTS, MARK_PRIORITY } from "./agents.js?v=1.4.70";
+import { isWindowsPath, splitPath, trimTrailingSlashes } from "./path-links.js?v=1.4.70";
 
 export const HISTORY_PAGE_LINES = 200;
 const AGENT_STATUS_ICONS = Object.freeze({
@@ -307,7 +308,15 @@ export function diffBrowseListing(oldListing, newListing) {
   };
 }
 
+// A connected Windows PC's folders (`F:\\a\\b`) go up to their drive (`F:\\`) or
+// share (`\\\\nas\\x`), which has no parent.
+const WINDOWS_TOP = /^(?:[A-Za-z]:\\?|\\\\[^\\/]+[\\/][^\\/]+\\?)$/u;
 export function parentDirectory(path) {
+  if (isWindowsPath(path)) {
+    const trimmed = trimTrailingSlashes(path);
+    if (WINDOWS_TOP.test(trimmed)) return null;
+    return splitPath(trimmed).folder;
+  }
   if (typeof path !== "string" || !path.startsWith("/")) return null;
   const trimmed = path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path;
   if (trimmed === "/") return null;
@@ -318,13 +327,27 @@ export function parentDirectory(path) {
 // Breadcrumbs drop their middle on narrow screens: the root and the last few
 // segments say where you are, and the elision stands in for the rest.
 export function breadcrumbSegments(path, { maxSegments = 4 } = {}) {
-  if (typeof path !== "string" || !path.startsWith("/")) return [];
-  const names = path.split("/").filter(Boolean);
-  const crumbs = [{ label: "/", path: "/" }];
-  let walked = "";
-  for (const name of names) {
-    walked += `/${name}`;
-    crumbs.push({ label: name, path: walked });
+  let crumbs;
+  if (isWindowsPath(path)) {
+    // `F:\\a\\b`: the drive first, as `/` is elsewhere.
+    const names = path.split(/[\\/]/u).filter(Boolean);
+    const unc = path.startsWith("\\\\");
+    const top = unc ? `\\\\${names.slice(0, 2).join("\\")}` : `${names[0]}\\`;
+    crumbs = [{ label: unc ? top : names[0], path: top }];
+    let walked = top;
+    for (const name of names.slice(unc ? 2 : 1)) {
+      walked = walked.endsWith("\\") ? `${walked}${name}` : `${walked}\\${name}`;
+      crumbs.push({ label: name, path: walked });
+    }
+  } else {
+    if (typeof path !== "string" || !path.startsWith("/")) return [];
+    const names = path.split("/").filter(Boolean);
+    crumbs = [{ label: "/", path: "/" }];
+    let walked = "";
+    for (const name of names) {
+      walked += `/${name}`;
+      crumbs.push({ label: name, path: walked });
+    }
   }
   if (crumbs.length <= maxSegments) return crumbs;
   const tail = Math.max(1, maxSegments - 2);
@@ -333,6 +356,12 @@ export function breadcrumbSegments(path, { maxSegments = 4 } = {}) {
 
 export function isInsideDirectory(path, directory) {
   if (typeof path !== "string" || typeof directory !== "string" || directory === "") return false;
+  if (isWindowsPath(directory)) {
+    // Windows: any case, either slash.
+    const fold = (value) => value.replaceAll("/", "\\").toLowerCase();
+    const [inner, outer] = [fold(path), fold(trimTrailingSlashes(directory))];
+    return inner === outer || inner.startsWith(outer.endsWith("\\") ? outer : `${outer}\\`);
+  }
   const root = directory.endsWith("/") ? directory.slice(0, -1) : directory;
   return path === root || path.startsWith(`${root}/`);
 }

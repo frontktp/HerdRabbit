@@ -32,8 +32,9 @@ test("anything that is not a local image file is refused", () => {
     "https://example.com/a.png", "http://127.0.0.1:7317/api/browse/download/x.png", "HTTPS://x.dev/a.png",
     "//example.com/a.png", "data:image/png;base64,iVBORw0KGgo=", "javascript:alert(1)//.png",
     "blob:https://x.dev/1.png", "file://host/a.png", "file:///tmp/a.png?x=1",
-    // a home or another machine's path cannot be resolved here
-    "~/a.png", "~me/a.png", "C:\\pics\\a.png", "C:/pics/a.png", "pics\\a.png", "/a\u0000b.png", "a%00.png",
+    // a home cannot be resolved here, nor a relative Windows path (a Windows
+    // path written out in full is a connected Windows PC's: windows-files.test.mjs)
+    "~/a.png", "~me/a.png", "pics\\a.png", "\\\\nas\\a.png", "/a\u0000b.png", "a%00.png",
     "%E0%A4%A.png",
     // not an image: the file viewer would not draw it as one
     "notes.txt", "page.html", "report.pdf", "clip.mp4", "folder/", "a.png/",

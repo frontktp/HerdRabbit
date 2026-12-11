@@ -93,7 +93,15 @@ export function siteRelativePath(raw) {
 
 // The folder a ticket stands for and the page it opens on, from the file
 // asked for: `/a/b/report.html` is folder `/a/b`, page `report.html`.
+// A Windows file (`F:\a\report.html`, a connected Windows PC's) splits at
+// its last slash either way, and a drive's own folder stays `F:\`.
+const WINDOWS_PATH = /^(?:[A-Za-z]:[\\/]|\\\\[^\\/])/u;
 export function siteOf(filePath) {
+  if (WINDOWS_PATH.test(filePath)) {
+    const cut = Math.max(filePath.lastIndexOf("/"), filePath.lastIndexOf("\\"));
+    const root = filePath.slice(0, cut);
+    return { root: /^[A-Za-z]:$/u.test(root) ? `${root}\\` : root, entry: filePath.slice(cut + 1) };
+  }
   const slash = filePath.lastIndexOf("/");
   return { root: slash <= 0 ? "/" : filePath.slice(0, slash), entry: filePath.slice(slash + 1) };
 }
@@ -102,6 +110,13 @@ export function siteOf(filePath) {
 // link in the folder that points out of it does not take the page with it.
 export function insideRoot(real, root) {
   if (root === "/") return real.startsWith("/");
+  if (WINDOWS_PATH.test(root)) {
+    // Windows: either slash, any case; a drive's folder ends in its slash.
+    const fold = (path) => path.replaceAll("/", "\\").toLowerCase();
+    const [inner, outer] = [fold(real), fold(root)];
+    if (outer.endsWith("\\")) return inner.startsWith(outer);
+    return inner === outer || inner.startsWith(`${outer}\\`);
+  }
   return real === root || real.startsWith(`${root}/`);
 }
 

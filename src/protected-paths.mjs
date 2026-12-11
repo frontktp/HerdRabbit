@@ -1,6 +1,6 @@
 import { realpath } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { posix } from "node:path";
+import { posix, win32 } from "node:path";
 import { agyAdapter, claudeAdapter, codexAdapter, kiroAdapter } from "./ai-account-adapters.mjs";
 import { dataPaths } from "./config.mjs";
 
@@ -21,58 +21,67 @@ import { dataPaths } from "./config.mjs";
 // key. A path is protected when it is one of the files, or inside one of the
 // folders.
 
-const SHARED_FOLDERS = new Set(["/", "/tmp", "/var/tmp", posix.resolve(tmpdir())]);
+// The path rules of the system the guard runs on: Linux and macOS, or Windows,
+// where HerdRabbit runs as the Connect PC port (src/accounts-peer.mjs).
+const systemPath = () => (process.platform === "win32" ? win32 : posix);
+
+const sharedFolders = (pathApi) => new Set(pathApi === win32
+  ? [pathApi.resolve(tmpdir())].map((path) => path.toLowerCase())
+  : ["/", "/tmp", "/var/tmp", posix.resolve(tmpdir())]);
 
 // A folder of its own is protected whole; a settings file moved into a folder
 // that holds other things (home, /tmp) is protected alone.
-function ownFolder(folder, home) {
-  if (SHARED_FOLDERS.has(folder)) return false;
-  return !(home === folder || home.startsWith(`${folder}/`));
+function ownFolder(folder, home, pathApi = posix) {
+  const fold = (path) => (pathApi === win32 ? path.toLowerCase() : path);
+  if (sharedFolders(pathApi).has(fold(folder)) || pathApi.dirname(folder) === folder) return false;
+  return !(fold(home) === fold(folder) || fold(home).startsWith(fold(`${folder}${pathApi.sep}`)));
 }
 
 // The HerdRabbit data a machine without HerdRabbit's environment would have:
 // the defaults under its home.
-export function defaultDataPaths(home) {
-  const settings = posix.join(home, ".config", "herdr-bridge");
+export function defaultDataPaths(home, pathApi = posix) {
+  const settings = pathApi.join(home, ".config", "herdr-bridge");
   return {
-    authFile: posix.join(settings, "auth.json"),
-    serversFile: posix.join(settings, "servers.json"),
-    announcementsFile: posix.join(settings, "announced.json"),
-    aiAccountsDir: posix.join(settings, "ai-accounts"),
-    pushFile: posix.join(settings, "push.json"),
+    authFile: pathApi.join(settings, "auth.json"),
+    serversFile: pathApi.join(settings, "servers.json"),
+    announcementsFile: pathApi.join(settings, "announced.json"),
+    aiAccountsDir: pathApi.join(settings, "ai-accounts"),
+    pushFile: pathApi.join(settings, "push.json"),
   };
 }
 
 // The rules for one machine: `home` is its home folder, `env` its environment
 // as far as the AI CLIs read it, and `data` where HerdRabbit keeps its own.
-export function credentialRules({ home, env = {}, data = defaultDataPaths(home) }) {
-  const root = posix.resolve(home);
-  const at = (...parts) => posix.join(root, ...parts);
+// `pathApi` is that machine's path rules (posix, or win32 on Windows).
+export function credentialRules({ home, env = {}, pathApi = posix, data = defaultDataPaths(home, pathApi) }) {
+  const root = pathApi.resolve(home);
+  const at = (...parts) => pathApi.join(root, ...parts);
   const environment = { ...env, HOME: root };
   const trees = [at(".ssh"), at(".gnupg"), at(".aws"), at(".azure"), at(".kube"), at(".password-store"),
     at(".local", "share", "keyrings"), at(".config", "gh"), at(".config", "gcloud"), at(".config", "rclone"),
-    at(".config", "herdr-bridge"), posix.resolve(data.aiAccountsDir)];
+    at(".config", "herdr-bridge"), pathApi.resolve(data.aiAccountsDir)];
   const files = [at(".netrc"), at(".git-credentials"), at(".docker", "config.json"), at(".npmrc"), at(".pypirc"),
     at(".cargo", "credentials"), at(".cargo", "credentials.toml")];
   for (const file of [data.authFile, data.pushFile, data.serversFile, data.announcementsFile]) {
-    const resolved = posix.resolve(file);
+    const resolved = pathApi.resolve(file);
     files.push(resolved);
-    if (ownFolder(posix.dirname(resolved), root)) trees.push(posix.dirname(resolved));
+    if (ownFolder(pathApi.dirname(resolved), root, pathApi)) trees.push(pathApi.dirname(resolved));
   }
   const claude = claudeAdapter.locate(environment);
   const codex = codexAdapter.locate(environment);
   const kiroData = kiroAdapter.locate(environment).db;
   files.push(claude.credentials, claude.global, codex.auth, agyAdapter.locate(environment).token, kiroData);
   return {
-    trees: trees.map((path) => posix.resolve(path)),
-    files: files.map((path) => posix.resolve(path)),
+    pathApi,
+    trees: trees.map((path) => pathApi.resolve(path)),
+    files: files.map((path) => pathApi.resolve(path)),
     // A name that starts this way, directly inside the folder: the Claude
     // configuration folders, ~/.claude.json's backups beside it, and Kiro's
     // database journal.
     prefixes: [
       { parent: at(".config"), prefix: "claude" },
-      { parent: posix.dirname(posix.resolve(claude.global)), prefix: posix.basename(claude.global) },
-      { parent: posix.dirname(posix.resolve(kiroData)), prefix: posix.basename(kiroData) },
+      { parent: pathApi.dirname(pathApi.resolve(claude.global)), prefix: pathApi.basename(claude.global) },
+      { parent: pathApi.dirname(pathApi.resolve(kiroData)), prefix: pathApi.basename(kiroData) },
     ],
   };
 }
@@ -88,20 +97,29 @@ async function resolvedRules(rules, resolve) {
   const real = await resolve(paths);
   const asWrittenAndResolved = (path) => [...new Set([path, real.get(path) ?? path])];
   return {
+    pathApi: rules.pathApi,
     trees: rules.trees.flatMap(asWrittenAndResolved),
     files: rules.files.flatMap(asWrittenAndResolved),
     prefixes: rules.prefixes.flatMap((rule) => asWrittenAndResolved(rule.parent).map((parent) => ({ parent, prefix: rule.prefix }))),
   };
 }
 
+// On Windows a path names the same file in any case and with either slash.
 function matcher(rules) {
-  return (path) => {
-    if (typeof path !== "string") return false;
-    if (rules.files.includes(path)) return true;
-    if (rules.trees.some((tree) => path === tree || path.startsWith(`${tree}/`))) return true;
-    return rules.prefixes.some(({ parent, prefix }) => {
-      if (!path.startsWith(`${parent}/`)) return false;
-      return path.slice(parent.length + 1).split("/", 1)[0].startsWith(prefix);
+  const windows = rules.pathApi === win32;
+  const sep = windows ? "\\" : "/";
+  const fold = windows ? (path) => win32.normalize(path).toLowerCase() : (path) => path;
+  const files = rules.files.map(fold);
+  const trees = rules.trees.map(fold);
+  const prefixes = rules.prefixes.map(({ parent, prefix }) => ({ parent: fold(parent), prefix: windows ? prefix.toLowerCase() : prefix }));
+  return (raw) => {
+    if (typeof raw !== "string") return false;
+    const path = fold(raw);
+    if (files.includes(path)) return true;
+    if (trees.some((tree) => path === tree || path.startsWith(`${tree}${sep}`))) return true;
+    return prefixes.some(({ parent, prefix }) => {
+      if (!path.startsWith(`${parent}${sep}`)) return false;
+      return path.slice(parent.length + 1).split(sep, 1)[0].startsWith(prefix);
     });
   };
 }
@@ -120,13 +138,13 @@ export function protectedPaths(rules, resolve) {
 }
 
 // A path that does not exist yet resolves through the part that does.
-async function realOrNearest(path) {
+async function realOrNearest(path, pathApi = systemPath()) {
   try {
     return await realpath(path);
   } catch {
-    const parent = posix.dirname(path);
+    const parent = pathApi.dirname(path);
     if (parent === path) return path;
-    return posix.join(await realOrNearest(parent), posix.basename(path));
+    return pathApi.join(await realOrNearest(parent, pathApi), pathApi.basename(path));
   }
 }
 
@@ -136,9 +154,13 @@ async function resolveLocal(paths) {
   return real;
 }
 
-// This machine's guard, from its own environment.
-export function localProtectedPaths({ env = process.env, home = env.HOME || homedir(), data = dataPaths(env) } = {}) {
-  return protectedPaths(credentialRules({ home, env, data }), resolveLocal);
+// This machine's guard, from its own environment. On Windows the home is the
+// user profile (HOME is seldom set there).
+export function localProtectedPaths({
+  env = process.env, pathApi = systemPath(),
+  home = (pathApi === win32 ? env.USERPROFILE : env.HOME) || homedir(), data = dataPaths(env),
+} = {}) {
+  return protectedPaths(credentialRules({ home, env, data, pathApi }), resolveLocal);
 }
 
 let shared = null;
@@ -150,6 +172,7 @@ export function defaultProtectedPaths() {
 // Whether `path` -- existing or not -- is, or would land in, a protected path.
 // The uploads folder is checked with this before anything is written there.
 export async function isProtectedPath(guard, path) {
-  const real = await realOrNearest(posix.resolve(path));
+  const pathApi = systemPath();
+  const real = await realOrNearest(pathApi.resolve(path), pathApi);
   return (await guard.matcher())(real);
 }

@@ -6,6 +6,7 @@ import {
   parentDirectory,
 } from "../ui-model.js?v=1.4.70";
 import { createElement, createIcon } from "./dom.js?v=1.4.70";
+import { isWindowsPath, splitPath } from "../path-links.js?v=1.4.70";
 
 // The Files tab's tree: one machine's folders as rows that open in place, the
 // path field under them with its completion, and ↑. The sidebar's Files tab
@@ -654,12 +655,14 @@ export function attachPathCompletion(input, list, { suggest, showPath = (path) =
   async function updateCompletion() {
     const typed = input.value;
     // `~/…` completes too: the server reads `~` as that machine's home.
-    if (!typed.startsWith("/") && !typed.startsWith("~/")) {
+    if (!typed.startsWith("/") && !typed.startsWith("~/") && !isWindowsPath(typed)) {
       hideSuggestions();
       return;
     }
-    const cut = typed.lastIndexOf("/");
-    const folder = cut === 0 ? "/" : typed.slice(0, cut);
+    // `F:\\work\\a`: a Windows PC's path breaks at either slash, and its drive
+    // keeps its own (`F:\\`).
+    const cut = isWindowsPath(typed) ? Math.max(typed.lastIndexOf("/"), typed.lastIndexOf("\\")) : typed.lastIndexOf("/");
+    const folder = cut === 0 ? "/" : isWindowsPath(typed) ? splitPath(typed).folder : typed.slice(0, cut);
     const prefix = typed.slice(cut + 1).toLowerCase();
 
     // The server does the prefix match: a folder like /tmp can hold thousands of

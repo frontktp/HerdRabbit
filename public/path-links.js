@@ -18,8 +18,53 @@ export function isFileName(name) {
   return /^[^.].*\.(?=[A-Za-z0-9]{1,10}$)[0-9]*[A-Za-z][A-Za-z0-9]*$/u.test(name);
 }
 
+// A Windows path, written out in full: `C:\\work\\a.png`, `F:/out/b.html` or a
+// share `\\\\nas\\x`. An agent on a connected Windows PC names its files so.
+// Such a path takes either slash; any other path takes only `/`.
+const WINDOWS_ABSOLUTE = /^(?:[A-Za-z]:[\\/]|\\\\[^\\/])/u;
+export function isWindowsPath(path) {
+  return typeof path === "string" && WINDOWS_ABSOLUTE.test(path);
+}
+
+export function isAbsolutePath(path) {
+  return typeof path === "string" && (path.startsWith("/") || isWindowsPath(path));
+}
+
+// The names a path is made of, split at its slashes (either kind on Windows).
+export function pathSegments(path) {
+  return isWindowsPath(path) ? path.split(/[\\/]/u) : path.split("/");
+}
+
+// A path's last name.
+export function lastName(path) {
+  return pathSegments(path).pop();
+}
+
+// The folder a path is in and its last name. A Windows drive's own folder
+// keeps its slash (`F:\\`), as `/` does.
+export function splitPath(path) {
+  if (isWindowsPath(path)) {
+    const cut = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+    const folder = path.slice(0, cut);
+    return { folder: /^[A-Za-z]:$/u.test(folder) ? `${folder}\\` : folder, name: path.slice(cut + 1) };
+  }
+  const slash = path.lastIndexOf("/");
+  return { folder: slash <= 0 ? "/" : path.slice(0, slash), name: path.slice(slash + 1) };
+}
+
+// `name` (which may hold `/`) inside `folder`, by that folder's system's rules.
+export function joinPath(folder, name) {
+  if (isWindowsPath(folder)) return `${folder.replace(/[\\/]+$/u, "")}\\${name.replaceAll("/", "\\")}`;
+  return `${folder === "/" ? "" : trimTrailingSlashes(folder)}/${name}`;
+}
+
 // A path without the slashes that close it: they say "folder", not which one.
+// A drive's own folder (`F:\\`) keeps its slash, as `/` loses its own.
 export function trimTrailingSlashes(path) {
+  if (isWindowsPath(path)) {
+    const trimmed = path.replace(/[\\/]+$/u, "");
+    return /^[A-Za-z]:$/u.test(trimmed) ? `${trimmed}\\` : trimmed;
+  }
   return path.replace(/\/+$/u, "");
 }
 
@@ -32,7 +77,14 @@ export function trimTrailingSlashes(path) {
 // space inside is allowed -- only a quoted path can hold one -- but not at
 // either end.
 export function isFolderPath(raw) {
-  if (typeof raw !== "string" || raw.startsWith("//") || raw !== raw.trim()) return false;
+  if (typeof raw !== "string" || raw !== raw.trim()) return false;
+  // `F:\\work\\proj`: a drive or share says "path" by itself, so one name is enough.
+  if (isWindowsPath(raw)) {
+    if (/[\x00-\x1f\x7f<>"|?*]/u.test(raw.slice(2))) return false;
+    const names = trimTrailingSlashes(raw).split(/[\\/]/u).slice(1);
+    return names.length > 0 && names.every((name) => name !== "" && name !== "." && name !== "..");
+  }
+  if (raw.startsWith("//")) return false;
   const relative = raw.startsWith("./") || raw.startsWith("../");
   if (!relative && !raw.startsWith("/")) return false;
   if (/[\x00-\x1f\x7f]/u.test(raw)) return false;
@@ -48,7 +100,7 @@ export function isFolderPath(raw) {
 // written out in full. The default `isLinkable`, for callers that only want
 // to know where the paths are.
 export function namesPath(raw) {
-  return isFileName(trimTrailingSlashes(raw).split("/").pop()) || isFolderPath(raw);
+  return isFileName(lastName(trimTrailingSlashes(raw))) || isFolderPath(raw);
 }
 
 // Any run that holds a slash: `/abs/x.log`, `./rel/x.md`, `~/x.md`, the bare
@@ -57,6 +109,9 @@ export function namesPath(raw) {
 // bracket and stops at a space, a quote, a closing bracket or `:,;` -- so
 // `test/a.mjs:370` is the file without its line, and `https://x` is no run.
 const PATH_PATTERN = /(?:^|[\s'"`([<])([^\s'"`([<>:,;\x00-\x1f\x7f]*\/[^\s'"`)\]>:,;\x00-\x1f\x7f]+)/gu;
+// A Windows path, drive and all, which the pattern above stops short of at its
+// `:` (`F:\\out\\chart.png`, `C:/work/a.md:12` without its line).
+const WINDOWS_PATH_PATTERN = /(?:^|[\s'"`([<])((?:[A-Za-z]:[\\/]|\\\\[^\s\\/'"`<>|?*:,;])[^\s'"`()[\]<>|?*:,;\x00-\x1f\x7f]*)/gu;
 
 const TRAILING_PUNCTUATION = /[.,;:!?)\]}]/u;
 export function trimPunctuation(value) {
@@ -73,7 +128,7 @@ function withoutParticle(label) {
   while (end > 0 && label.charCodeAt(end - 1) > 0x7f && /\p{L}/u.test(label[end - 1])) end -= 1;
   if (end === label.length || end === 0) return null;
   const head = label.slice(0, end);
-  return isFileName(head.split("/").pop()) ? head : null;
+  return isFileName(lastName(head)) ? head : null;
 }
 
 // The path a run names, with a closing slash kept (it says "folder") when the
@@ -95,7 +150,7 @@ export function linkableLabel(value, isLinkable) {
 // `"see docs/a.md"` is a sentence that holds a path, not a path.
 export function isQuotablePath(value) {
   return value === value.trim() && !/[\x00-\x1f\x7f]/u.test(value) && !value.startsWith("//") &&
-    /^(?:\/|\.{1,2}\/)/u.test(value);
+    (/^(?:\/|\.{1,2}\/)/u.test(value) || isWindowsPath(value));
 }
 
 const QUOTES = "\"'`";
@@ -172,6 +227,13 @@ export function findPaths(text, isLinkable = namesPath, { extendRun = null, clos
       : own === null ? null : { start, end: start + own.length, path: own };
     if (link && !overlaps(link, links)) links.push(link);
   }
+  for (const match of text.matchAll(WINDOWS_PATH_PATTERN)) {
+    const raw = match[1];
+    const start = match.index + match[0].length - raw.length;
+    const own = linkableLabel(raw, isLinkable);
+    const link = own === null ? null : { start, end: start + own.length, path: own };
+    if (link && !overlaps(link, links)) links.push(link);
+  }
   return links.sort((a, b) => a.start - b.start);
 }
 
@@ -184,13 +246,13 @@ export function findPaths(text, isLinkable = namesPath, { extendRun = null, clos
 export function pathCandidates(raw, bases = []) {
   const path = String(raw ?? "").trim();
   if (!path) return [];
-  if (path.startsWith("/") || path === "~" || path.startsWith("~/")) return [path];
+  if (isAbsolutePath(path) || path === "~" || path.startsWith("~/")) return [path];
   const relative = path.replace(/^(?:\.\/)+/u, "");
   const seen = new Set();
   const candidates = [];
   for (const base of bases) {
-    if (typeof base !== "string" || !base.startsWith("/")) continue;
-    const candidate = `${trimTrailingSlashes(base) || ""}/${relative}`;
+    if (!isAbsolutePath(base)) continue;
+    const candidate = joinPath(base, relative);
     if (!seen.has(candidate)) { seen.add(candidate); candidates.push(candidate); }
   }
   return candidates;
@@ -201,9 +263,9 @@ export function pathCandidates(raw, bases = []) {
 export function foldersOf(paths = []) {
   const folders = [];
   for (const raw of [...paths].reverse()) {
-    if (typeof raw !== "string" || !raw.startsWith("/")) continue;
-    const folder = raw.endsWith("/") ? trimTrailingSlashes(raw) : raw.slice(0, raw.lastIndexOf("/"));
-    const value = folder || "/";
+    if (!isAbsolutePath(raw)) continue;
+    const value = /[\\/]$/u.test(raw) && (isWindowsPath(raw) || raw.endsWith("/"))
+      ? (trimTrailingSlashes(raw) || "/") : splitPath(raw).folder;
     if (!folders.includes(value)) folders.push(value);
   }
   return folders;

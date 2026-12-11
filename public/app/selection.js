@@ -14,7 +14,9 @@ import {
 } from "../ui-model.js?v=1.4.70";
 import { chatAgent } from "../lens-preference.js?v=1.4.70";
 import { previewFor } from "../file-preview.js?v=1.4.70";
-import { foldersOf, isFileName, isFolderPath, pathCandidates, trimTrailingSlashes } from "../path-links.js?v=1.4.70";
+import {
+  foldersOf, isAbsolutePath, isFileName, isFolderPath, joinPath, lastName, pathCandidates, splitPath, trimTrailingSlashes,
+} from "../path-links.js?v=1.4.70";
 import { writePanePreference } from "../pane-preference.js?v=1.4.70";
 import { createElement } from "./dom.js?v=1.4.70";
 import { idOf } from "./snapshot.js?v=1.4.70";
@@ -102,14 +104,15 @@ export function createSelection(deps) {
   // link that fails when pressed. `~` is resolved by the machine that opens
   // it. Where a link then points is decided when it is pressed (locatePath).
   function resolveTerminalPath(raw) {
-    if (raw.startsWith("/")) return raw;
+    // `/…`, or `C:\…` on a connected Windows PC
+    if (isAbsolutePath(raw)) return raw;
     if (raw === "~" || raw.startsWith("~/")) return raw;
     if (raw.startsWith("~")) return null;
     const pane = selectedRecords().pane;
     const base = pane?.foreground_cwd || pane?.cwd;
-    if (typeof base !== "string" || !base.startsWith("/")) return null;
+    if (!isAbsolutePath(base)) return null;
     // `..` and `.` survive as they are: the machine that opens this resolves it.
-    return `${trimTrailingSlashes(base)}/${raw.replace(/^\.\//u, "")}`;
+    return joinPath(base, raw.replace(/^\.\//u, ""));
   }
 
   // Whether the viewer is sure it can show a file of this name. A name it would
@@ -120,7 +123,7 @@ export function createSelection(deps) {
   };
 
   function isLinkableTerminalPath(raw) {
-    const name = raw.split("/").pop();
+    const name = lastName(raw);
     return (hasPreview(name) || isFileName(name) || isFolderPath(raw)) && resolveTerminalPath(raw) !== null;
   }
 
@@ -145,7 +148,7 @@ export function createSelection(deps) {
     const bases = [...foldersOf(context?.near ?? []), context?.cwd, pane?.foreground_cwd, pane?.cwd];
     const candidates = pathCandidates(raw, bases);
     // the folders looked in, for saying so when it is in none of them
-    const tried = [...new Set(bases.filter((base) => typeof base === "string" && base.startsWith("/")))];
+    const tried = [...new Set(bases.filter(isAbsolutePath))];
     for (const candidate of candidates) {
       const trimmed = trimTrailingSlashes(candidate) || "/";
       if (trimmed === "~") {
@@ -153,13 +156,11 @@ export function createSelection(deps) {
         if (home?.path) return { path: home.path, tried };
         continue;
       }
-      const slash = trimmed.lastIndexOf("/");
-      const folder = slash <= 0 ? (trimmed.startsWith("~") ? "~" : "/") : trimmed.slice(0, slash);
-      const name = trimmed.slice(slash + 1);
+      const { folder, name } = splitPath(trimmed);
       const found = await listing(server, folder, name);
       if (found?.entries?.some((entry) => entry.name === name)) {
-        const path = `${found.path === "/" ? "" : found.path}/${name}`;
-        return { path: candidate.endsWith("/") ? `${path}/` : path, tried };
+        const path = joinPath(found.path, name);
+        return { path: /[\\/]$/u.test(candidate) ? `${path}${found.path.includes("\\") ? "\\" : "/"}` : path, tried };
       }
     }
     return { path: null, tried };
@@ -183,7 +184,7 @@ export function createSelection(deps) {
     const paneId = state.selectedPaneId;
     const superseded = () => generation !== deps.revealGeneration || paneId !== state.selectedPaneId;
     // An absolute path is where it says, as before; the rest is looked for.
-    const located = raw.startsWith("/") ? { path: raw, tried: [raw] } : await locatePath(raw, context, server);
+    const located = isAbsolutePath(raw) ? { path: raw, tried: [raw] } : await locatePath(raw, context, server);
     if (superseded()) return;
     if (!located.path) {
       setFeedback(located.tried.length ? `Couldn't find ${raw}. Looked in ${located.tried.join(", ")}.` : `Couldn't find ${raw}.`, true);
@@ -192,7 +193,7 @@ export function createSelection(deps) {
     const resolved = located.path;
     // a closing slash says "folder"; the name is the last one before it
     const trimmed = trimTrailingSlashes(resolved) || "/";
-    const name = trimmed.split("/").pop();
+    const name = lastName(trimmed);
     // A folder may well be called `docs.md`: one written out in full is asked
     // about before the viewer is opened on it.
     const viewable = trimmed === resolved && hasPreview(name)

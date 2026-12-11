@@ -269,8 +269,9 @@ export function deliveredFiles(part) {
 // A delivered path as a card line shows it: the file's name, and the folder
 // it sits in ("" for a bare name).
 export function splitDeliveredPath(path) {
-  const trimmed = path.replace(/\/+$/u, "") || path;
-  const cut = trimmed.lastIndexOf("/");
+  const trimmed = path.replace(/[\\/]+$/u, "") || path;
+  // `F:\\out\\a.png` from a Windows PC splits at its backslash
+  const cut = /^[A-Za-z]:[\\/]/u.test(trimmed) ? Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\")) : trimmed.lastIndexOf("/");
   if (cut === -1) return { name: trimmed, folder: "" };
   return { name: trimmed.slice(cut + 1) || trimmed, folder: trimmed.slice(0, cut + 1) };
 }

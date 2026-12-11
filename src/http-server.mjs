@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import { readFile, realpath } from "node:fs/promises";
 import { readdirSync } from "node:fs";
 import { homedir } from "node:os";
-import { resolve } from "node:path";
+import { resolve, win32 } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { fileURLToPath } from "node:url";
@@ -1786,7 +1786,9 @@ export function createHerdrHttpServer({
     if (!source) return resolve(homeDirectory, rest);
     if (rest === "") return null;
     if (typeof source.home !== "function") return value;
-    return resolve(await source.home(), rest);
+    const home = await source.home();
+    // A connected Windows PC's home (C:\Users\me) joins by Windows' rules.
+    return /^(?:[A-Za-z]:[\\/]|\\\\)/u.test(home) ? win32.resolve(home, rest) : resolve(home, rest);
   }
 
   const noFolder = (value) => value === undefined || value === null || value === "";

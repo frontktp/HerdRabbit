@@ -5,6 +5,7 @@ import { createImageViewer } from "../chat/image-viewer.js?v=1.4.70";
 import { createChatFind } from "../chat/chat-find.js?v=1.4.70";
 import { composerPlaceholder, createPromptDock, sharedPromptWatch } from "../chat/prompt-card.js?v=1.4.70";
 import { paneServerId } from "../ui-model.js?v=1.4.70";
+import { isAbsolutePath, joinPath, lastName } from "../path-links.js?v=1.4.70";
 import { chatPressTakesComposer } from "../lens-preference.js?v=1.4.70";
 import {
   chatScale,
@@ -125,14 +126,14 @@ export function createChatPanel(deps) {
     if (path.startsWith("~/")) {
       try {
         const home = (await api(`/api/browse?server=${encodeURIComponent(server)}&path=${encodeURIComponent("~")}`))?.path;
-        if (typeof home !== "string" || !home.startsWith("/")) throw new Error("no home");
-        resolved = `${home === "/" ? "" : home}/${path.slice(2)}`;
+        if (!isAbsolutePath(home)) throw new Error("no home");
+        resolved = joinPath(home, path.slice(2));
       } catch {
         setFeedback(`Couldn't open ${path}.`, true);
         return;
       }
     }
-    void viewFile(resolved, resolved.split("/").pop(), server);
+    void viewFile(resolved, lastName(resolved), server);
   }
 
   // A blocked pane's prompt card: at the bottom of the Chat lens, and as a
