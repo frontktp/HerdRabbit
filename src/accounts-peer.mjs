@@ -98,9 +98,9 @@ function whereFirst(name) {
 // The real Herdr client and terminal attaches, loaded only when asked: they
 // need Herdr installed and node-pty, which the accounts alone do not.
 async function herdrBackend(env) {
-  const [{ HerdrBridgeClient }, { AttachedClaudePanes }, { loadNodePty, nodePtySpawner }, { linkAttachSockets }, { readHerdrVersion }] = await Promise.all([
+  const [{ HerdrBridgeClient }, { AttachedClaudePanes }, { loadNodePty, nodePtySpawner }, { linkAttachSockets }, { readHerdrVersion }, { ConversationService }] = await Promise.all([
     import("./herdr-bridge-client.mjs"), import("./pane-attach.mjs"), import("./pane-attachments.mjs"), import("./link-attach.mjs"),
-    import("./herdr-version.mjs"),
+    import("./herdr-version.mjs"), import("./conversation/service.mjs"),
   ]);
   const binary = env.HERDR_BIN || await windowsExecutable("herdr");
   // Herdr is not running until someone opens it after a restart. Its PC then
@@ -124,7 +124,10 @@ async function herdrBackend(env) {
   const attach = pty
     ? linkAttachSockets({ terminalTarget: (paneId, timeoutMs) => client.terminalTarget(paneId, timeoutMs), spawnPty: nodePtySpawner(pty) })
     : null;
-  return { client, attach, herdrVersion: () => version };
+  // The panes' conversations, read from this PC's own transcripts as the
+  // full server reads them: the hub's Chat lens shows them.
+  const conversations = new ConversationService({ herdr: client });
+  return { client, attach, conversations, herdrVersion: () => version };
 }
 
 export async function createAccountsPeer({ host, allow, names = [], herdr = false, env = process.env, running = runningProcesses, logger = console }) {
@@ -138,10 +141,10 @@ export async function createAccountsPeer({ host, allow, names = [], herdr = fals
     runningAgents: () => runningAgents(adapters, running),
     usage: new AiUsage({ directory: join(dirname(directory), "ai-usage"), env }),
   });
-  const { client, attach, herdrVersion } = herdr ? await herdrBackend(env) : { client: NO_HERDR, attach: null, herdrVersion: () => null };
+  const { client, attach, conversations = null, herdrVersion } = herdr ? await herdrBackend(env) : { client: NO_HERDR, attach: null, herdrVersion: () => null };
   return createPeerServer({
     peer: new PeerIdentity({ addresses: allow }),
-    link: linkRoutes({ client, aiAccounts, attach, version, herdrVersion, serverName: hostname() }),
+    link: linkRoutes({ client, aiAccounts, attach, conversations, version, herdrVersion, serverName: hostname() }),
     attach,
     hostNames: () => [host, ...names],
     logger,

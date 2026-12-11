@@ -222,7 +222,7 @@ export function findPaths(text, isLinkable = namesPath, { extendRun = null, clos
   for (const match of text.matchAll(PATH_PATTERN)) {
     const raw = match[1];
     // `//host/x`: half of an address, or a network share on Windows; never a link
-    if (raw.startsWith("//")) continue;
+    if (/^[\\/]{2}/u.test(raw)) continue;
     const start = match.index + match[0].length - raw.length;
     const run = { start, end: start + raw.length, raw };
     if (quoted > 0 && overlaps(run, links.slice(0, quoted))) continue;

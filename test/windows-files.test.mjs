@@ -139,5 +139,8 @@ test("a Windows PC opens no network share, however it is spelled", () => {
   // nor does a hub ask for one: a folder or a site root is never a share
   assert.equal(isFolderPath("\\\\attacker\\share"), false);
   assert.equal(siteOf("\\\\attacker\\share\\r.html").root, "/");
-  assert.throws(() => requestedFolder("//nas/share", { home: "C:\\Users\\me", pathApi: win32 }), { code: "invalid_folder" });
+  for (const share of ["//nas/share", "/\\nas\\share", "\\\\nas\\share"]) {
+    assert.throws(() => requestedFolder(share, { home: "C:\\Users\\me", pathApi: win32 }), { code: "invalid_folder" }, share);
+  }
+  assert.deepEqual(findPaths("open /\\attacker\\share\\a.png").map((link) => link.path), []);
 });

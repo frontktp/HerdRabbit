@@ -27,7 +27,7 @@ export function fullFolder(path, home) {
 // never a network share): the shape the server's isFolder takes
 // (src/project-folder.mjs), since a connected PC may run either.
 export function isAbsoluteFolder(value) {
-  return typeof value === "string" && ((value.startsWith("/") && !value.startsWith("//")) || /^[A-Za-z]:[\\/]/u.test(value));
+  return typeof value === "string" && ((value.startsWith("/") && !/^[\\/]{2}/u.test(value)) || /^[A-Za-z]:[\\/]/u.test(value));
 }
 
 // The first of a workspace's panes, in Herdr's order, that is in a folder: the

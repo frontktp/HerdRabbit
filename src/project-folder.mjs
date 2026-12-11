@@ -15,8 +15,10 @@ const CONTROL = /[\u0000-\u001f\u007f]/u;
 // (`\\host\x`) is refused: reaching it signs that PC in to the host named.
 const WINDOWS_ABSOLUTE = /^[A-Za-z]:[\\/]/u;
 function isAbsoluteShape(value) {
-  // `//host/x` is a share on Windows (and on Linux only `/host/x` spelled oddly)
-  return (value.startsWith("/") && !value.startsWith("//")) || WINDOWS_ABSOLUTE.test(value);
+  // Two leading separators (`//host/x`, `/\host\x`) name a share on Windows,
+  // and on Linux only `/host/x` spelled oddly. A request is resolved and
+  // checked again here (requestedFolder), so a share never gets past.
+  return (value.startsWith("/") && !/^[\\/]{2}/u.test(value)) || WINDOWS_ABSOLUTE.test(value);
 }
 
 // Absolute, at most 4096 characters, one line with no control characters. It

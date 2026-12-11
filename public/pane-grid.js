@@ -4,6 +4,8 @@
 // both views place a pane at its share of the tab's area, whatever the count.
 import { createAttachedTerminal } from "./xterm-terminal.js?v=1.4.70";
 import { terminalConnection } from "./terminal-connection.js?v=1.4.70";
+import { sendMirrorInput } from "./mirror-input.js?v=1.4.70";
+import { HISTORY_PAGE_LINES } from "./ui-model.js?v=1.4.70";
 import { MOUSE_DRAG_SLOP, dropPreview, dropSide } from "./sidebar-drag.js?v=1.4.70";
 import { adjustedGridFont, normalizedGridFont } from "./terminal-preference.js?v=1.4.70";
 import { CHAT_CELL_TOO_SMALL, cellLens, chatCellRoomy, chatPressTakesComposer } from "./lens-preference.js?v=1.4.70";
@@ -629,12 +631,31 @@ export function createPaneGrid({ host, xterm, credentials, fontSize, menuFor, on
     }, true);
   }
 
+  // A pane that cannot attach (a Windows PC's: Herdr there has no terminal
+  // attach) is mirrored in its cell, as on its own: the cell's socket streams
+  // the pane's screen text, and typing reaches the pane as text and keys
+  // (mirror-input.js). Busy is said instead: more terminals would not help.
+  function mirrorCell(cell) {
+    if (!cell.attached || paused || !cell.connection) return;
+    cell.mirroring = true;
+    cell.connection.select(cell.paneId, HISTORY_PAGE_LINES);
+  }
+
+  function stopMirror(cell) {
+    if (!cell.mirroring) return;
+    cell.mirroring = false;
+    cell.connection?.unwatch();
+  }
+
   function attach(cell) {
     if (cell.attached) return;
     if (!cell.terminal) {
       cell.connection = terminalConnection({
         credentials,
-        onOutput() {},
+        onOutput(snapshot) {
+          if (!cell.mirroring || !cell.attached || snapshot?.paneId !== cell.paneId || typeof snapshot.output !== "string") return;
+          if (cell.terminal?.mirror(cell.paneId, snapshot.output)) cell.note.hidden = true;
+        },
         onDisconnect() {},
         onAuthenticationRequired,
       });
@@ -656,18 +677,26 @@ export function createPaneGrid({ host, xterm, credentials, fontSize, menuFor, on
         // on one that sizes its pane, the terminal font.
         onFontSizeChange: sizing() ? terminalOptions.onFontSizeChange : (size) => { if (adjustable()) setManualFont(size); },
         onFallback: (paneId, problem) => {
-          cell.note.textContent = problem?.code === "busy" || problem?.code === "too_many_attachments"
-            ? "Too many terminals are open to show this one."
-            : "This pane cannot be shown here.";
+          const busy = problem?.code === "busy" || problem?.code === "too_many_attachments";
+          cell.note.textContent = busy ? "Too many terminals are open to show this one." : "Loading output…";
           cell.note.hidden = false;
+          if (!busy && cells.get(paneId) === cell) mirrorCell(cell);
         },
-        onRetry: (paneId) => { if (!paused && cell.attached && cells.get(paneId) === cell) cell.terminal.show(paneId); },
+        onRetry: (paneId) => {
+          if (paused || !cell.attached || cells.get(paneId) !== cell) return;
+          if (cell.terminal.show(paneId)) stopMirror(cell);
+        },
         onStateChange: ({ ready }) => { if (ready) cell.note.hidden = true; },
+        onMirrorInput: (paneId, data) => sendMirrorInput((item) => cell.connection.send(item, { waitForAck: false }), paneId, data),
       });
     }
     cell.attached = true;
     cell.note.hidden = true;
-    if (!paused) cell.terminal.show(cell.paneId);
+    // A pane that still cannot attach goes on being mirrored.
+    if (!paused) {
+      if (cell.terminal.show(cell.paneId)) stopMirror(cell);
+      else if (cell.mirroring) mirrorCell(cell);
+    }
     // A cell joining a fitted board starts at the font the others share.
     if (!sizing() && boardFont !== null && cell.font !== boardFont) {
       cell.font = boardFont;
@@ -693,6 +722,7 @@ export function createPaneGrid({ host, xterm, credentials, fontSize, menuFor, on
     cell.terminal?.dispose();
     cell.terminal = null;
     cell.connection = null;
+    cell.mirroring = false;
     cell.font = null;
   }
 
@@ -1063,7 +1093,11 @@ export function createPaneGrid({ host, xterm, credentials, fontSize, menuFor, on
     // by a sign-out), which attaches its pane anew.
     resume() {
       paused = false;
-      for (const cell of cells.values()) if (cell.attached) cell.terminal.show(cell.paneId);
+      for (const cell of cells.values()) {
+        if (!cell.attached) continue;
+        if (cell.terminal.show(cell.paneId)) stopMirror(cell);
+        else if (cell.mirroring) mirrorCell(cell);
+      }
     },
     // Something of the page's own in a tile's place (the view split's "What
     // goes here?" picker): `node` at `box` (fractions of the board, as a

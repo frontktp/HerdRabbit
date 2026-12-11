@@ -102,3 +102,16 @@ test("Windows: node-pty is given herdr's full path, found once", async () => {
   assert.equal(await windowsExecutable("herdr", "win32", async () => "C:\\h\\herdr.exe"), "C:\\h\\herdr.exe");
   assert.equal(await windowsExecutable("herdr", "win32", async () => null), "herdr");
 });
+
+test("with Herdr, a hub reads the panes' conversations here: Chat is offered", async (t) => {
+  const home = await mkdtemp(join(tmpdir(), "herdrabbit-accounts-peer-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  // Herdr need not answer: the features are what a hub decides Chat by
+  const env = { HOME: home, PATH: process.env.PATH, HERDR_BIN: join(home, "no-herdr") };
+  const server = await createAccountsPeer({ host: "127.0.0.1", allow: ["127.0.0.1"], herdr: true, env, logger: quiet });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => new Promise((done) => { server.closeAllConnections(); server.close(done); }));
+  const hello = await (await fetch(`http://127.0.0.1:${server.address().port}/api/link/hello`)).json();
+  assert.ok(hello.features.includes("conversation"), JSON.stringify(hello.features));
+});
