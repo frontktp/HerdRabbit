@@ -98,6 +98,7 @@ const APP_SHELL = [
   "/terminal-connection.js?v=1.4.70",
   "/terminal-status.js?v=1.4.70",
   "/xterm-terminal.js?v=1.4.70",
+  "/mirror-input.js?v=1.4.70",
   "/terminal-widths.js?v=1.4.70",
   "/touch-scroll.js?v=1.4.70",
   "/terminal-selection.js?v=1.4.70",
