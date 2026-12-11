@@ -60,13 +60,13 @@ test("each attach error has its own reason, and Reconnect only where a retry can
 });
 
 test("a read-only mirror says why quietly, with no Reconnect and no countdown", () => {
-  assert.deepEqual(attachProblemText("attach_unsupported"), { text: "Shown read-only: this PC can't attach terminals.", reconnect: false, quiet: true });
-  assert.equal(attachProblemText("attach_unsupported", { machine: "desk" }).text, "Shown read-only: desk can't attach terminals.");
+  assert.deepEqual(attachProblemText("attach_unsupported"), { text: "Mirrored: this PC can't attach terminals. Typing still reaches the pane.", reconnect: false, quiet: true });
+  assert.equal(attachProblemText("attach_unsupported", { machine: "desk" }).text, "Mirrored: desk can't attach terminals. Typing still reaches the pane.");
   assert.equal(attachProblemText("attach_unsupported", { machine: "desk", message: "HerdRabbit at http://desk is too old to attach its terminals." }).text,
-    "Shown read-only: desk runs an older HerdRabbit that can't attach terminals.");
+    "Mirrored: desk runs an older HerdRabbit that can't attach terminals. Typing still reaches the pane.");
   const { status, recheckAt } = terminalStatus({ connection: ready, now: 0,
     attach: { state: "failed", since: 0, problem: { code: "attach_unsupported", retryAt: Infinity } } });
-  assert.equal(terminalStatusSentence(status), "Shown read-only: this PC can't attach terminals.");
+  assert.equal(terminalStatusSentence(status), "Mirrored: this PC can't attach terminals. Typing still reaches the pane.");
   assert.equal(status.quiet, true);
   assert.equal(recheckAt, null);
 });

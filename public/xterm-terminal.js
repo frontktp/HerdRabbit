@@ -131,7 +131,7 @@ export function createScanScheduler(run, { interval = LINK_SCAN_INTERVAL_MS, now
 export function createAttachedTerminal({ host, connection, xterm, fontSize, onFallback, onStateChange = () => {},
   onWebLink = (uri) => window.open(uri, "_blank", "noopener,noreferrer"),
   isLinkablePath = () => false, onPath = () => {}, onFontSizeChange = () => {}, onRetry = () => {},
-  onCopy = () => {}, onViewMoved = () => {}, keepSize = false, quietReplies = keepSize,
+  onCopy = () => {}, onViewMoved = () => {}, onMirrorInput = null, keepSize = false, quietReplies = keepSize,
   minCols = 1, minRows = 1, resizeDelay = RESIZE_DEBOUNCE_MS }) {
   const { Terminal, FitAddon, UnicodeGraphemesAddon } = xterm;
   let term = null;
@@ -312,6 +312,13 @@ export function createAttachedTerminal({ host, connection, xterm, fontSize, onFa
     term.onSelectionChange(() => { copyBar.hidden = !term.hasSelection() || Boolean(selecting); });
     host.addEventListener("contextmenu", (event) => { if (selecting || term.hasSelection()) event.preventDefault(); });
     const type = (data) => {
+      // A mirrored pane has no terminal to write to: what is typed goes to it
+      // as text and named keys instead (mirror-input.js).
+      if (!paneId && mirrored && onMirrorInput) {
+        onViewMoved();
+        onMirrorInput(mirrored, data);
+        return;
+      }
       if (!paneId || !ready || held) return;
       onViewMoved();
       // A socket that dropped has not told this pane yet: say the typing was lost.

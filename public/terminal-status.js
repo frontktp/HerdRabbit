@@ -33,11 +33,12 @@ const ATTACH_REASONS = {
   // herdr ended the attach (the program quit, or herdr restarted): the screen
   // is mirrored until it attaches again.
   ended: () => ({ text: "The terminal closed. Showing its screen until it opens again.", reconnect: true }),
-  // Never attaches here: a read-only mirror, said quietly, with nothing to retry.
+  // Never attaches here: a mirror, said quietly, with nothing to retry. Typing
+  // still reaches the pane, as text and keys (mirror-input.js).
   attach_unsupported: (machine, message) => ({
-    text: !machine ? "Shown read-only: this PC can't attach terminals."
-      : /too old/iu.test(message ?? "") ? `Shown read-only: ${machine} runs an older HerdRabbit that can't attach terminals.`
-        : `Shown read-only: ${machine} can't attach terminals.`,
+    text: !machine ? "Mirrored: this PC can't attach terminals. Typing still reaches the pane."
+      : /too old/iu.test(message ?? "") ? `Mirrored: ${machine} runs an older HerdRabbit that can't attach terminals. Typing still reaches the pane.`
+        : `Mirrored: ${machine} can't attach terminals. Typing still reaches the pane.`,
     reconnect: false,
     quiet: true,
   }),

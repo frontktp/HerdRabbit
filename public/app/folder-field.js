@@ -23,12 +23,19 @@ export function fullFolder(path, home) {
   return path.startsWith("~/") ? `${home.endsWith("/") ? home.slice(0, -1) : home}/${path.slice(2)}` : path;
 }
 
+// An absolute folder on Linux or macOS (`/…`) or on Windows (`C:\…`, `C:/…`,
+// `\\server\share`): the shape the server's isFolder takes
+// (src/project-folder.mjs), since a connected PC may run either.
+export function isAbsoluteFolder(value) {
+  return typeof value === "string" && (value.startsWith("/") || /^(?:[A-Za-z]:[\\/]|\\\\[^\\/])/u.test(value));
+}
+
 // The first of a workspace's panes, in Herdr's order, that is in a folder: the
 // same rule the server's projectFolder uses (src/project-folder.mjs).
 export function workspaceFolder(panes, workspaceId) {
   for (const pane of panes ?? []) {
     if (pane?.workspace_id !== workspaceId) continue;
-    const folder = [pane.foreground_cwd, pane.cwd].find((value) => typeof value === "string" && value.startsWith("/"));
+    const folder = [pane.foreground_cwd, pane.cwd].find(isAbsoluteFolder);
     if (folder) return folder;
   }
   return null;

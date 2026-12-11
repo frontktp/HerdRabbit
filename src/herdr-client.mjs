@@ -449,6 +449,15 @@ export const CLEAR_BUDGET_MS = 20_000;
 
 // Enough for Claude Code to read a pasted image path before its Enter.
 const IMAGE_SETTLE_MS = 700;
+// On Windows, Herdr hands text to a pane as a quick run of key presses, with
+// no paste brackets around it. Codex reads such a run as a paste and, for
+// 120 ms after it (codex-rs paste_burst.rs, PASTE_ENTER_SUPPRESS_WINDOW),
+// takes an Enter as a new line instead of sending. An Enter or Tab that comes
+// right after text there waits this long first, so it sends.
+export const WINDOWS_ENTER_SETTLE_MS = 250;
+// When text last went to each pane, for that wait (by #paneKey).
+const PANE_TEXT_AT = new Map();
+const SETTLED_KEYS = new Set(["enter", "tab"]);
 // A path to an image file, as an upload or a path link puts in a message.
 const IMAGE_EXTENSION = "(?:png|jpe?g|gif|webp|bmp|heic|heif|tiff?)";
 // Before it the start, a space or an opening bracket; after it the end, a
@@ -473,6 +482,8 @@ export class HerdrClient {
     // How long an agent gets to take in a pasted image before its Enter.
     imageSettleMs = IMAGE_SETTLE_MS,
     inputSettleMs = INPUT_SETTLE_MS,
+    // How long an Enter waits after text, where Herdr types text as key presses (Windows).
+    enterSettleMs = process.platform === "win32" ? WINDOWS_ENTER_SETTLE_MS : 0,
     sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     now = () => Date.now(),
     // Names the panes that only run a Claude background-job attach client
@@ -482,6 +493,7 @@ export class HerdrClient {
     this.binary = binary;
     this.imageSettleMs = imageSettleMs;
     this.inputSettleMs = inputSettleMs;
+    this.enterSettleMs = enterSettleMs;
     this.sleep = sleep;
     this.now = now;
 
@@ -936,7 +948,7 @@ export class HerdrClient {
     const { cwd } = await this.#paneInfo(safePaneId);
     const result = await this.#run([
       "pane", "split", safePaneId, "--direction", safeDirection,
-      ...(typeof cwd === "string" && cwd.startsWith("/") ? ["--cwd", cwd] : []), "--no-focus",
+      ...(isFolder(cwd) ? ["--cwd", cwd] : []), "--no-focus",
     ]);
     return { pane_id: newPaneId(result) };
   }
@@ -1329,13 +1341,22 @@ export class HerdrClient {
       await this.sleep(this.imageSettleMs);
       return this.#run(["pane", "send-keys", safePaneId, "enter"], { json: false });
     }
+    if (submit && this.enterSettleMs > 0) {
+      // `pane run` would put the Enter straight after the text (see
+      // WINDOWS_ENTER_SETTLE_MS): the text goes first, the Enter once settled.
+      await this.#run(["pane", "send-text", safePaneId, safeText], { json: false });
+      await this.sleep(this.enterSettleMs);
+      return this.#run(["pane", "send-keys", safePaneId, "enter"], { json: false });
+    }
     if (submit) {
       return this.#run(["pane", "run", safePaneId, safeText], {
         json: false,
       });
     }
     // This CLI joins trailing arguments as literal text, including "--".
-    return this.#run(["pane", "send-text", safePaneId, safeText], { json: false });
+    const result = await this.#run(["pane", "send-text", safePaneId, safeText], { json: false });
+    if (this.enterSettleMs > 0) PANE_TEXT_AT.set(this.#paneKey(safePaneId), this.now());
+    return result;
   }
 
   // `stop` marks the Chat lens's Stop button: only its lone Esc is taken for a
@@ -1351,6 +1372,14 @@ export class HerdrClient {
       const sent = PANE_SENT.get(key);
       const isStop = stop === true && safeKeys.length === 1 && safeKeys[0] === "esc";
       if (sent && !isStop) PANE_SENT.delete(key);
+      // Typed text and then Enter, one keystroke each (a mirrored pane): the
+      // Enter must not land inside the window that makes it a new line.
+      const textAt = PANE_TEXT_AT.get(key);
+      if (textAt !== undefined) {
+        PANE_TEXT_AT.delete(key);
+        const wait = textAt + this.enterSettleMs - this.now();
+        if (wait > 0 && SETTLED_KEYS.has(safeKeys[0])) await this.sleep(wait);
+      }
       const result = await this.#sendKeys(safePaneId, safeKeys);
       if (sent && isStop && PANE_SENT.get(key) === sent) {
         sent.stopped = true;

@@ -38,6 +38,7 @@ import {
 } from "./browse-preference.js?v=1.4.70";
 import { terminalConnection } from "./terminal-connection.js?v=1.4.70";
 import { createAttachedTerminal } from "./xterm-terminal.js?v=1.4.70";
+import { sendMirrorInput } from "./mirror-input.js?v=1.4.70";
 import {
   adjustedChatFontSize,
 } from "./chat-font-preference.js?v=1.4.70";
@@ -1015,6 +1016,8 @@ const attachedTerminal = createAttachedTerminal({
   onRetry: (paneId) => { if (paneId === state.selectedPaneId) void refreshTerminal(); },
   onCopy: (ok) => setFeedback(ok ? "Copied." : "Could not copy. Copying needs a secure connection (HTTPS).", !ok),
   onViewMoved: () => terminalFind?.forgetPlace(),
+  // A mirrored pane takes typing as text and keys over the same socket.
+  onMirrorInput: (paneId, data) => sendMirrorInput((item) => terminalStream.send(item, { waitForAck: false }), paneId, data),
 });
 
 // --- Split tabs: the grid (wide screens) and the pane tabs (phones) --------
