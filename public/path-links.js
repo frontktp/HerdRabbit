@@ -18,10 +18,12 @@ export function isFileName(name) {
   return /^[^.].*\.(?=[A-Za-z0-9]{1,10}$)[0-9]*[A-Za-z][A-Za-z0-9]*$/u.test(name);
 }
 
-// A Windows path, written out in full: `C:\\work\\a.png`, `F:/out/b.html` or a
-// share `\\\\nas\\x`. An agent on a connected Windows PC names its files so.
-// Such a path takes either slash; any other path takes only `/`.
-const WINDOWS_ABSOLUTE = /^(?:[A-Za-z]:[\\/]|\\\\[^\\/])/u;
+// A Windows path, written out in full from its drive: `C:\work\a.png` or
+// `F:/out/b.html`. An agent on a connected Windows PC names its files so. Such
+// a path takes either slash; any other path takes only `/`. A network share
+// (`\\host\x`) is never one: opening it would have that PC sign in to
+// whatever host the text names, handing it the Windows sign-in's hash.
+const WINDOWS_ABSOLUTE = /^[A-Za-z]:[\\/]/u;
 export function isWindowsPath(path) {
   return typeof path === "string" && WINDOWS_ABSOLUTE.test(path);
 }
@@ -41,7 +43,7 @@ export function lastName(path) {
 }
 
 // The folder a path is in and its last name. A Windows drive's own folder
-// keeps its slash (`F:\\`), as `/` does.
+// keeps its slash (`F:\`), as `/` does.
 export function splitPath(path) {
   if (isWindowsPath(path)) {
     const cut = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
@@ -59,7 +61,7 @@ export function joinPath(folder, name) {
 }
 
 // A path without the slashes that close it: they say "folder", not which one.
-// A drive's own folder (`F:\\`) keeps its slash, as `/` loses its own.
+// A drive's own folder (`F:\`) keeps its slash, as `/` loses its own.
 export function trimTrailingSlashes(path) {
   if (isWindowsPath(path)) {
     const trimmed = path.replace(/[\\/]+$/u, "");
@@ -78,7 +80,7 @@ export function trimTrailingSlashes(path) {
 // either end.
 export function isFolderPath(raw) {
   if (typeof raw !== "string" || raw !== raw.trim()) return false;
-  // `F:\\work\\proj`: a drive or share says "path" by itself, so one name is enough.
+  // `F:\work\proj`: a drive says "path" by itself, so one name is enough.
   if (isWindowsPath(raw)) {
     if (/[\x00-\x1f\x7f<>"|?*]/u.test(raw.slice(2))) return false;
     const names = trimTrailingSlashes(raw).split(/[\\/]/u).slice(1);
@@ -110,8 +112,8 @@ export function namesPath(raw) {
 // `test/a.mjs:370` is the file without its line, and `https://x` is no run.
 const PATH_PATTERN = /(?:^|[\s'"`([<])([^\s'"`([<>:,;\x00-\x1f\x7f]*\/[^\s'"`)\]>:,;\x00-\x1f\x7f]+)/gu;
 // A Windows path, drive and all, which the pattern above stops short of at its
-// `:` (`F:\\out\\chart.png`, `C:/work/a.md:12` without its line).
-const WINDOWS_PATH_PATTERN = /(?:^|[\s'"`([<])((?:[A-Za-z]:[\\/]|\\\\[^\s\\/'"`<>|?*:,;])[^\s'"`()[\]<>|?*:,;\x00-\x1f\x7f]*)/gu;
+// `:` (`F:\out\chart.png`, `C:/work/a.md:12` without its line).
+const WINDOWS_PATH_PATTERN = /(?:^|[\s'"`([<])([A-Za-z]:[\\/][^\s'"`()[\]<>|?*:,;\x00-\x1f\x7f]*)/gu;
 
 const TRAILING_PUNCTUATION = /[.,;:!?)\]}]/u;
 export function trimPunctuation(value) {
@@ -219,6 +221,8 @@ export function findPaths(text, isLinkable = namesPath, { extendRun = null, clos
   const quoted = links.length;
   for (const match of text.matchAll(PATH_PATTERN)) {
     const raw = match[1];
+    // `//host/x`: half of an address, or a network share on Windows; never a link
+    if (raw.startsWith("//")) continue;
     const start = match.index + match[0].length - raw.length;
     const run = { start, end: start + raw.length, raw };
     if (quoted > 0 && overlaps(run, links.slice(0, quoted))) continue;

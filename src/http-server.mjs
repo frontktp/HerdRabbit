@@ -1788,7 +1788,7 @@ export function createHerdrHttpServer({
     if (typeof source.home !== "function") return value;
     const home = await source.home();
     // A connected Windows PC's home (C:\Users\me) joins by Windows' rules.
-    return /^(?:[A-Za-z]:[\\/]|\\\\)/u.test(home) ? win32.resolve(home, rest) : resolve(home, rest);
+    return /^[A-Za-z]:[\\/]/u.test(home) ? win32.resolve(home, rest) : resolve(home, rest);
   }
 
   const noFolder = (value) => value === undefined || value === null || value === "";

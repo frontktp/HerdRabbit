@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { posix, win32 } from "node:path";
+import { validateBrowsePath } from "../src/file-browser.mjs";
+import { requestedFolder } from "../src/project-folder.mjs";
 import { credentialRules, protectedPaths } from "../src/protected-paths.mjs";
 import { insideRoot, siteOf } from "../src/site-preview.mjs";
 import { findPaths, foldersOf, isFolderPath, joinPath, lastName, pathCandidates, splitPath, trimTrailingSlashes } from "../public/path-links.js";
@@ -67,6 +69,8 @@ test("an agent's Windows paths are links, drive and all", () => {
   assert.deepEqual(paths("F:\\out\\chart.png를 봐"), ["F:\\out\\chart.png"]);
   // not paths: an address, a lone drive, a version
   assert.deepEqual(paths("https://example.com/a.png C: v1.2"), []);
+  // a network share is never a link: opening it would sign the PC in to that host
+  assert.deepEqual(paths("see \\\\attacker\\share\\a.png and //attacker/x/b.png"), []);
   assert.equal(isFolderPath("F:\\sprlnd"), true);
   assert.equal(isFolderPath("F:\\"), false);
 });
@@ -93,8 +97,7 @@ test("the Files tab goes up a Windows PC's folders to its drive", () => {
   assert.equal(parentDirectory("F:\\sprlnd\\out"), "F:\\sprlnd");
   assert.equal(parentDirectory("F:\\sprlnd"), "F:\\");
   assert.equal(parentDirectory("F:\\"), null);
-  assert.equal(parentDirectory("\\\\nas\\share\\x"), "\\\\nas\\share");
-  assert.equal(parentDirectory("\\\\nas\\share"), null);
+  assert.equal(parentDirectory("\\\\nas\\share\\x"), null);
   assert.equal(parentDirectory("/home/me"), "/home");
   assert.deepEqual(breadcrumbSegments("F:\\sprlnd\\out", { maxSegments: 9 }), [
     { label: "F:", path: "F:\\" }, { label: "sprlnd", path: "F:\\sprlnd" }, { label: "out", path: "F:\\sprlnd\\out" },
@@ -118,5 +121,23 @@ test("a Windows PC's picture shows in the chat, and its file links open", () => 
   assert.equal(markdownFileTarget("F:\\sprlnd\\report.html"), "F:\\sprlnd\\report.html");
   assert.equal(markdownFileTarget("C:/a/b.md:12"), "C:/a/b.md");
   assert.equal(markdownFileTarget("mailto:x@y"), null);
+  assert.equal(markdownFileTarget("\\\\attacker\\share\\a.html"), null);
+  assert.equal(chatImageTarget("//attacker/share/a.png"), null);
   assert.deepEqual(splitDeliveredPath("F:\\sprlnd\\out\\chart.png"), { name: "chart.png", folder: "F:\\sprlnd\\out\\" });
+});
+
+// --- Network shares ---------------------------------------------------------
+
+test("a Windows PC opens no network share, however it is spelled", () => {
+  for (const path of ["\\\\attacker\\share\\a.png", "//attacker/share/a.png", "\\\\?\\UNC\\attacker\\share\\a.png", "\\\\.\\pipe\\x"]) {
+    assert.throws(() => validateBrowsePath(path, { pathApi: win32 }), { code: "invalid_path" }, path);
+  }
+  assert.equal(validateBrowsePath("F:\\sprlnd\\a.png", { pathApi: win32 }), "F:\\sprlnd\\a.png");
+  assert.equal(validateBrowsePath("F:/sprlnd/../a.png", { pathApi: win32 }), "F:\\a.png");
+  // Linux is as before
+  assert.equal(validateBrowsePath("/home/me/a.png", { pathApi: posix }), "/home/me/a.png");
+  // nor does a hub ask for one: a folder or a site root is never a share
+  assert.equal(isFolderPath("\\\\attacker\\share"), false);
+  assert.equal(siteOf("\\\\attacker\\share\\r.html").root, "/");
+  assert.throws(() => requestedFolder("//nas/share", { home: "C:\\Users\\me", pathApi: win32 }), { code: "invalid_folder" });
 });

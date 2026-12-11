@@ -95,7 +95,7 @@ export function siteRelativePath(raw) {
 // asked for: `/a/b/report.html` is folder `/a/b`, page `report.html`.
 // A Windows file (`F:\a\report.html`, a connected Windows PC's) splits at
 // its last slash either way, and a drive's own folder stays `F:\`.
-const WINDOWS_PATH = /^(?:[A-Za-z]:[\\/]|\\\\[^\\/])/u;
+const WINDOWS_PATH = /^[A-Za-z]:[\\/]/u;
 export function siteOf(filePath) {
   if (WINDOWS_PATH.test(filePath)) {
     const cut = Math.max(filePath.lastIndexOf("/"), filePath.lastIndexOf("\\"));

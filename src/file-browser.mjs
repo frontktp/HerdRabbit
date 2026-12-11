@@ -1,6 +1,6 @@
 import { constants as fsConstants } from "node:fs";
 import { lstat, open, readdir, realpath, stat } from "node:fs/promises";
-import { basename, dirname, isAbsolute, resolve } from "node:path";
+import nodePath, { basename, dirname, resolve } from "node:path";
 import { parseByteRange } from "../public/file-preview.js";
 import { defaultProtectedPaths } from "./protected-paths.mjs";
 
@@ -51,17 +51,24 @@ export function fileAccessError(error) {
   return new FileAccessError(...mapped);
 }
 
-export function validateBrowsePath(value) {
+// On Windows a path that names a network share or a device (`\\host\x`,
+// `//host/x`, `\\?\UNC\…`) is refused: opening one would have this PC sign in
+// to the host it names, handing over the Windows sign-in's hash.
+export function validateBrowsePath(value, { pathApi = nodePath } = {}) {
   if (
     typeof value !== "string" ||
     value === "" ||
     value.length > MAX_PATH_LENGTH ||
-    !isAbsolute(value) ||
+    !pathApi.isAbsolute(value) ||
     /[\u0000-\u001f\u007f]/u.test(value)
   ) {
     throw new FileAccessError(400, "invalid_path", "Enter an absolute path.");
   }
-  return resolve(value);
+  const resolved = pathApi.resolve(value);
+  if (pathApi === nodePath.win32 && (/^[\\/]{2}/u.test(value) || resolved.startsWith("\\\\"))) {
+    throw new FileAccessError(400, "invalid_path", "Network shares cannot be opened here.");
+  }
+  return resolved;
 }
 
 // readdir decodes names as UTF-8 and substitutes invalid bytes, so a name that

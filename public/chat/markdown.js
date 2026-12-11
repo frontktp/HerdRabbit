@@ -62,8 +62,10 @@ export function markdownFileTarget(href) {
   if (value === "" || value.startsWith("#")) return null;
   const withoutAnchor = value.replace(/#.*$/u, "");
   const path = withoutAnchor.replace(/(?::\d+){1,2}$/u, "");
-  // `F:\\out\\a.png` is a Windows PC's file, not an `f:` address
+  // `F:\\out\\a.png` is a Windows PC's file, not an `f:` address; a share
+  // (`\\\\host\\x`) is no file to open (path-links.js isWindowsPath)
   if (isWindowsPath(path)) return path;
+  if (/^[\\/]{2}/u.test(path)) return null;
   if (path === "" || /^[a-z][a-z0-9+.-]*:/iu.test(path) || (path !== withoutAnchor && !/[./]/u.test(path))) return null;
   return path;
 }
@@ -87,7 +89,7 @@ export function chatImageTarget(src) {
     // the target is URL-encoded, a literal `#` or `?` in a name included
     try { path = decodeURIComponent(value.replace(/[?#].*$/su, "")); } catch { return null; }
   }
-  if (isWindowsPath(path) && !path.startsWith("\\\\")) {
+  if (isWindowsPath(path)) {
     if (/[\u0000-\u001f\u007f]/u.test(path) || /[\\/]$/u.test(path)) return null;
     return previewFor(path)?.kind === "image" ? path : null;
   }

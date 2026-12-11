@@ -9,12 +9,13 @@ import { mirrorInputParts, sendMirrorInput } from "../public/mirror-input.js";
 // --- Folders on a Windows PC ----------------------------------------------
 
 test("a Windows folder is a folder, so a Windows PC's tabs open in it", () => {
-  for (const folder of ["F:\\sprlnd", "C:\\Users\\admin", "c:/work", "\\\\nas\\share\\x", "/home/me"]) {
+  for (const folder of ["F:\\sprlnd", "C:\\Users\\admin", "c:/work", "/home/me"]) {
     assert.equal(isFolder(folder), true, folder);
     assert.equal(isFolderRequest(folder), true, folder);
     assert.equal(isAbsoluteFolder(folder), true, folder);
   }
-  for (const folder of ["sprlnd", "F:", "F:sprlnd", "\\\\", "\\sprlnd", ""]) {
+  // a network share is never a folder here: reaching it signs the PC in to that host
+  for (const folder of ["sprlnd", "F:", "F:sprlnd", "\\\\", "\\sprlnd", "", "\\\\nas\\share\\x", "//nas/share"]) {
     assert.equal(isFolder(folder), false, JSON.stringify(folder));
     assert.equal(isAbsoluteFolder(folder), false, JSON.stringify(folder));
   }

@@ -8,13 +8,15 @@ import nodePath from "node:path";
 const MAX_FOLDER_LENGTH = 4096;
 const CONTROL = /[\u0000-\u001f\u007f]/u;
 
-// An absolute path on Linux or macOS (`/…`) or on Windows (`C:\…`, `C:/…`,
-// or a UNC share `\\server\share`). A hub checks a connected PC's folders by
-// this shape alone, without knowing which system that PC runs: the PC itself
-// resolves and stats the folder (existingFolder) before Herdr gets it.
-const WINDOWS_ABSOLUTE = /^(?:[A-Za-z]:[\\/]|\\\\[^\\/])/u;
+// An absolute path on Linux or macOS (`/…`) or on Windows from its drive
+// (`C:\…`, `C:/…`). A hub checks a connected PC's folders by this shape alone,
+// without knowing which system that PC runs: the PC itself resolves and stats
+// the folder (existingFolder) before Herdr gets it. A network share
+// (`\\host\x`) is refused: reaching it signs that PC in to the host named.
+const WINDOWS_ABSOLUTE = /^[A-Za-z]:[\\/]/u;
 function isAbsoluteShape(value) {
-  return value.startsWith("/") || WINDOWS_ABSOLUTE.test(value);
+  // `//host/x` is a share on Windows (and on Linux only `/host/x` spelled oddly)
+  return (value.startsWith("/") && !value.startsWith("//")) || WINDOWS_ABSOLUTE.test(value);
 }
 
 // Absolute, at most 4096 characters, one line with no control characters. It

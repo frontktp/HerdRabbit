@@ -308,9 +308,9 @@ export function diffBrowseListing(oldListing, newListing) {
   };
 }
 
-// A connected Windows PC's folders (`F:\\a\\b`) go up to their drive (`F:\\`) or
-// share (`\\\\nas\\x`), which has no parent.
-const WINDOWS_TOP = /^(?:[A-Za-z]:\\?|\\\\[^\\/]+[\\/][^\\/]+\\?)$/u;
+// A connected Windows PC's folders (`F:\a\b`) go up to their drive (`F:\`),
+// which has no parent.
+const WINDOWS_TOP = /^[A-Za-z]:\\?$/u;
 export function parentDirectory(path) {
   if (isWindowsPath(path)) {
     const trimmed = trimTrailingSlashes(path);
@@ -329,13 +329,12 @@ export function parentDirectory(path) {
 export function breadcrumbSegments(path, { maxSegments = 4 } = {}) {
   let crumbs;
   if (isWindowsPath(path)) {
-    // `F:\\a\\b`: the drive first, as `/` is elsewhere.
+    // `F:\a\b`: the drive first, as `/` is elsewhere.
     const names = path.split(/[\\/]/u).filter(Boolean);
-    const unc = path.startsWith("\\\\");
-    const top = unc ? `\\\\${names.slice(0, 2).join("\\")}` : `${names[0]}\\`;
-    crumbs = [{ label: unc ? top : names[0], path: top }];
+    const top = `${names[0]}\\`;
+    crumbs = [{ label: names[0], path: top }];
     let walked = top;
-    for (const name of names.slice(unc ? 2 : 1)) {
+    for (const name of names.slice(1)) {
       walked = walked.endsWith("\\") ? `${walked}${name}` : `${walked}\\${name}`;
       crumbs.push({ label: name, path: walked });
     }
