@@ -20,7 +20,7 @@ import { attachPaneSwipe, renderPaneTabs } from "./pane-tabs.js?v=1.4.73";
 import * as xterm from "../vendor/xterm.mjs?v=1.4.73";
 import { writePanePreference } from "../pane-preference.js?v=1.4.73";
 import { writeExpandedSplitTabIds } from "../workspace-preference.js?v=1.4.73";
-import { readGridFit, readGridFont, writeGridFont } from "../terminal-preference.js?v=1.4.73";
+import { readGridFit, readGridFont, readTerminalRenderer, writeGridFont } from "../terminal-preference.js?v=1.4.73";
 import { laysOutPanes, followMovedPane } from "../sidebar-drag.js?v=1.4.73";
 import { createTilePicker } from "./tile-picker.js?v=1.4.73";
 import { lensAgent } from "../lens-preference.js?v=1.4.73";
@@ -221,6 +221,7 @@ export function createPaneViews(deps) {
     canRearrange: () => !state.mutationBusy,
     onAuthenticationRequired: () => showLogin(),
     terminalOptions: {
+      renderer: readTerminalRenderer(panePreferenceStorage),
       // A pinch on a cell that sizes its pane sets the terminal font, as on a pane alone.
       onFontSizeChange: applyTerminalFontSize,
       isLinkablePath: isLinkableTerminalPath,
@@ -255,6 +256,7 @@ export function createPaneViews(deps) {
     onChatPress: () => focusComposer(),
     onAuthenticationRequired: () => showLogin(),
     terminalOptions: {
+      renderer: readTerminalRenderer(panePreferenceStorage),
       isLinkablePath: isLinkableTerminalPath,
       onPath: openTerminalPath,
       onCopy: (ok) => setFeedback(ok ? "Copied." : "Could not copy. Copying needs a secure connection (HTTPS).", !ok),

@@ -273,11 +273,15 @@ export function createChatPanel(deps) {
     // scrolled clear of it whatever the bar's size.
     coverRows: () => {
       const xterm = state.renderedGrid ? ".pane-grid-cell.is-focused .pane-grid-terminal" : "#terminal-xterm";
-      const row = document.querySelector(`${xterm} .xterm-rows > div`)?.getBoundingClientRect();
       const screen = document.querySelector(`${xterm} .xterm-screen`)?.getBoundingClientRect();
+      // The DOM renderer has a row to measure; the WebGL one draws its rows on
+      // a canvas, so the screen's height over its rows is a row.
+      const rows = findTerminal()?.drawn?.rows;
+      const rowHeight = document.querySelector(`${xterm} .xterm-rows > div`)?.getBoundingClientRect().height
+        ?? (screen && rows ? screen.height / rows : 0);
       const bar = terminalFindForm.getBoundingClientRect();
-      if (!row || !screen || row.height <= 0 || terminalFindForm.hidden) return undefined;
-      return Math.max(0, Math.min(20, Math.ceil((bar.bottom - screen.top) / row.height)));
+      if (!screen || !(rowHeight > 0) || terminalFindForm.hidden) return undefined;
+      return Math.max(0, Math.min(20, Math.ceil((bar.bottom - screen.top) / rowHeight)));
     },
     onHighlight: (marks) => {
       // in a grid, the focused cell's own terminal; the one marked before lets its marks go

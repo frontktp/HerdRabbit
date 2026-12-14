@@ -112,3 +112,17 @@ export function writeGridFit(storage, fit) {
     return false;
   }
 }
+
+// How terminals are drawn: "auto" (the GPU through WebGL where the browser
+// has it, else the DOM) or "dom" (always the DOM, for a device whose WebGL
+// draws wrongly). No settings screen sets it; it is kept in the same storage
+// and read when a terminal is made.
+export const TERMINAL_RENDERER_STORAGE_KEY = "herdrbridge-terminal-renderer";
+
+export function readTerminalRenderer(storage) {
+  try {
+    return storage?.getItem(TERMINAL_RENDERER_STORAGE_KEY) === "dom" ? "dom" : "auto";
+  } catch {
+    return "auto";
+  }
+}

@@ -54,6 +54,7 @@ import {
 import {
   adjustedTerminalFontSize,
   readTerminalFontSize,
+  readTerminalRenderer,
   writeTerminalFontSize,
 } from "./terminal-preference.js?v=1.4.73";
 import {
@@ -1003,6 +1004,7 @@ const attachedTerminal = createAttachedTerminal({
   connection: terminalStream,
   xterm,
   fontSize: state.terminalFontSize,
+  renderer: readTerminalRenderer(panePreferenceStorage),
   // A pane that cannot attach is mirrored from the polled screen instead.
   onFallback: (paneId, problem) => {
     attachTracker.failed(paneId, problem);

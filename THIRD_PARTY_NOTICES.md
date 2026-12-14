@@ -61,7 +61,7 @@ MIT License. Copyright (c) 2026 devswha. Same permission notice and warranty dis
 ## xterm.js and its addons
 
 `public/vendor/xterm.mjs` and `public/vendor/xterm.css` contain xterm.js 5.5.0,
-@xterm/addon-fit, @xterm/addon-unicode-graphemes and @xterm/addon-web-links,
+@xterm/addon-fit, @xterm/addon-unicode-graphemes, @xterm/addon-web-links and @xterm/addon-webgl,
 https://github.com/xtermjs/xterm.js
 
 MIT License. Copyright (c) 2017-2019, The xterm.js authors; Copyright (c) 2014-2016,

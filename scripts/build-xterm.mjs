@@ -1,6 +1,6 @@
 // Builds public/vendor/xterm.mjs: xterm.js from its TypeScript source with
-// vendor/xterm/xterm-5.5.0-ime.patch applied, bundled with its addons into one
-// minified ES module. `--check` builds into a temporary directory and fails
+// vendor/xterm/xterm-5.5.0-ime.patch applied, bundled with its addons (the
+// WebGL renderer among them) into one minified ES module. `--check` builds into a temporary directory and fails
 // when the result differs from the committed bundle.
 import { execFileSync } from "node:child_process";
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -44,6 +44,7 @@ try {
 export { FitAddon } from "@xterm/addon-fit";
 export { UnicodeGraphemesAddon } from "@xterm/addon-unicode-graphemes";
 export { WebLinksAddon } from "@xterm/addon-web-links";
+export { WebglAddon } from "@xterm/addon-webgl";
 `);
   const output = join(work, "xterm.mjs");
   await build({

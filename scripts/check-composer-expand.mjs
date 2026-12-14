@@ -83,7 +83,10 @@ await once(server, "listening");
 const url = `http://127.0.0.1:${server.address().port}`;
 const shots = process.env.COMPOSER_EXPAND_SHOTS;
 if (shots) await mkdir(shots, { recursive: true });
-const browser = await chromium.launch({ args: ["--no-sandbox"] });
+// --disable-webgl: the terminal draws with the DOM renderer, whose rows this
+// check reads as text (WebGL draws them on a canvas; check-terminal-webgl.mjs
+// covers that renderer).
+const browser = await chromium.launch({ args: ["--no-sandbox", "--disable-webgl"] });
 
 const SENTENCE = "The quick brown fox jumps over the lazy dog and keeps on running. ";
 const LONG = SENTENCE.repeat(4).trim();

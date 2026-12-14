@@ -47,7 +47,9 @@ export async function terminalShows(page, received, text, timeout = 30_000) {
     const shown = await page.evaluate((wanted) => {
       const terminal = document.querySelector("#terminal-xterm");
       if (!terminal?.checkVisibility()) return null;
-      return terminal.querySelector(".xterm-rows")?.textContent.replace(/\u00a0/gu, " ").includes(wanted) ?? false;
+      // The DOM renderer's rows, or what xterm holds (terminal-probe.mjs) under WebGL.
+      const text = terminal.querySelector(".xterm-rows")?.textContent ?? window.__terminalText?.("#terminal-xterm");
+      return text?.replace(/\u00a0/gu, " ").includes(wanted) ?? false;
     }, text);
     if (shown === true || (shown === null && received.some((payload) => payload.includes(text)))) return;
     if (Date.now() > deadline) throw new Error(`the terminal never showed ${JSON.stringify(text)}`);

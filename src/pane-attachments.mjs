@@ -29,11 +29,79 @@ export const ATTACH_DEFAULTS = Object.freeze({
   // Each attachment is a process and a pty: a page shows one pane at a time,
   // so this is many browsers' worth.
   maxAttachments: 32,
+  // Output is sent in batches: the first bytes after a quiet spell go at
+  // once (a keystroke's echo waits for nothing), and what the pty writes in
+  // the next outputBatchMs is gathered and sent as one message when that
+  // time is up, so no byte waits longer than outputBatchMs. A program that
+  // writes a frame in many small reads costs the browser one message and one
+  // parse per batch instead of one per read. A batch that reaches
+  // outputBatchChars goes at once. 0 sends every read as it comes.
+  outputBatchMs: 16,
+  outputBatchChars: 32 * 1024,
+  // Typing into a pane sends what is gathered at once, and the pane's output
+  // for this long after it is sent as it comes, unbatched: the echo of a
+  // keystroke and the program's answer to it never wait for a batch, even
+  // while the pane is streaming.
+  outputUnbatchedAfterInputMs: 50,
 });
 
 const RETIRE_WAIT_MS = 3_000;
 const delay = (ms) => new Promise((resolve) => { setTimeout(resolve, ms).unref?.(); });
 export const validSize = (value) => Number.isInteger(value) && value >= 1 && value <= 1000;
+
+// Batches a pane's output for `send` (see outputBatchMs above). `flush` sends
+// what is gathered now, before something that must come after it; `unbatch`
+// does that and sends output as it comes for a while (typing; see
+// outputUnbatchedAfterInputMs); `cancel` drops what is gathered. The clocks
+// are parameters so a test can drive them.
+export function outputBatcher(send, { ms = ATTACH_DEFAULTS.outputBatchMs, chars = ATTACH_DEFAULTS.outputBatchChars,
+  setTimer = (fn, wait) => setTimeout(fn, wait), clearTimer = (id) => clearTimeout(id), now = () => Date.now() } = {}) {
+  let pending = "";
+  // Until then output is sent as it comes (see `unbatch`).
+  let unbatchedUntil = -Infinity;
+  // Set while a batch window is open: output arriving then waits for its end.
+  let timer = null;
+  const open = () => { timer = setTimer(close, ms); };
+  const close = () => {
+    timer = null;
+    if (!pending) return;
+    const data = pending;
+    pending = "";
+    // What the window gathered goes now, and opens the next window.
+    open();
+    send(data);
+  };
+  return {
+    push(data) {
+      if (!data) return;
+      if (!(ms > 0) || now() < unbatchedUntil) { this.flush(); send(data); return; }
+      if (timer === null) {
+        open();
+        send(data);
+        return;
+      }
+      pending += data;
+      if (pending.length >= chars) this.flush();
+    },
+    flush() {
+      if (!pending) return;
+      const data = pending;
+      pending = "";
+      send(data);
+    },
+    // Sends what is gathered now, and output for the next `forMs` as it comes.
+    unbatch(forMs) {
+      this.flush();
+      unbatchedUntil = Math.max(unbatchedUntil, now() + forMs);
+    },
+    cancel() {
+      pending = "";
+      if (timer !== null) clearTimer(timer);
+      timer = null;
+    },
+    get pending() { return pending.length; },
+  };
+}
 
 export class PaneAttachments {
   #attachments = new Map();
@@ -78,6 +146,15 @@ export class PaneAttachments {
     }
     // Attaching twice must not replay the screen twice.
     if (attachment.clients.has(client)) return;
+    // A batch still gathering goes to the clients already here first: the
+    // joiner gets those bytes in its replay, never in the batch as well.
+    attachment.output?.flush();
+    // That send can drop a client that fell behind, and with it the last
+    // one, which closes the attachment: the joiner hears it ended.
+    if (this.#attachments.get(paneId) !== attachment) {
+      client.send({ type: "pty-exit", pane_id: paneId, code: null });
+      return;
+    }
     attachment.clients.add(client);
     this.#windowsOf(client).set(paneId, new OutputWindow());
     // The screen so far was drawn on the current grid: the joiner takes that
@@ -120,6 +197,7 @@ export class PaneAttachments {
     if (client.mode !== "interact" || !attachment?.clients.has(client) || !attachment.ready || attachment.held) return false;
     // Typing here means this is the screen being used: it sets the size now.
     if (attachment.owner !== client && attachment.sizes.has(client)) this.#own(paneId, client);
+    attachment.output?.unbatch(this.options.outputUnbatchedAfterInputMs);
     attachment.pty.write(data);
     return true;
   }
@@ -177,7 +255,9 @@ export class PaneAttachments {
     return windows;
   }
 
+  // Anything else said about a pane goes after the output before it.
   #broadcast(paneId, message) {
+    this.#attachments.get(paneId)?.output?.flush();
     for (const client of this.#attachments.get(paneId)?.clients ?? []) client.send(message);
   }
 
@@ -253,6 +333,8 @@ export class PaneAttachments {
 
   #sendGeometry(client, paneId) {
     const attachment = this.#attachments.get(paneId);
+    // Output drawn on the grid before this one is sent before it.
+    attachment.output?.flush();
     client.send({ type: "pane-geometry", pane_id: paneId, cols: attachment.cols, rows: attachment.rows, owner: attachment.owner === client });
   }
 
@@ -274,6 +356,8 @@ export class PaneAttachments {
     clearTimeout(attachment.retry);
     clearTimeout(attachment.relookup);
     clearTimeout(attachment.stallCheck);
+    // Nobody is left to send a batch still gathering to.
+    attachment.output?.cancel();
     attachment.closed = true;
     for (const client of attachment.clients) this.#windowsOf(client).delete(paneId);
     // herdr frees its one attach slot only once the old attach has exited. A
@@ -318,11 +402,17 @@ export class PaneAttachments {
     this.#attachments.set(paneId, attachment);
     const options = this.options;
     const current = () => this.#attachments.get(paneId) === attachment;
-    const forward = (data) => {
+    // A batch goes into the replay only when it is sent, so a client joining
+    // meanwhile never gets the same bytes in its replay and in the batch.
+    const deliver = (data) => {
       if (!current()) return;
       attachment.replay.append(data);
       for (const client of attachment.clients) this.#sendOutput(client, paneId, data);
       this.#reconcile(paneId);
+    };
+    attachment.output = outputBatcher(deliver, { ms: options.outputBatchMs, chars: options.outputBatchChars });
+    const forward = (data) => {
+      if (current()) attachment.output.push(data);
     };
     let retries = 0;
     let refusedSince = null;

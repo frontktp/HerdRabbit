@@ -36,7 +36,8 @@ server.on('upgrade',(request,socket,head)=>{
   socket.on('close',()=>peer.destroy());
 });
 const origin='http://127.0.0.1:'+server.address().port;
-const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
+// --disable-webgl: the DOM renderer, whose rows this check reads as text.
+const browser=await chromium.launch({headless:true,args:['--no-sandbox','--disable-webgl']});
 try{
   const context=await browser.newContext({permissions:['notifications']});
   await context.grantPermissions(["notifications"], {origin});

@@ -56,7 +56,10 @@ const { server } = createHerdrHttpServer({ herdr, attachments, logger: { info() 
 server.listen(0, "127.0.0.1");
 await once(server, "listening");
 const url = `http://127.0.0.1:${server.address().port}`;
-const browser = await chromium.launch({ args: ["--no-sandbox"] });
+// --disable-webgl: the terminal draws with the DOM renderer, whose rows this
+// check reads as text (WebGL draws them on a canvas; check-terminal-webgl.mjs
+// covers that renderer).
+const browser = await chromium.launch({ args: ["--no-sandbox", "--disable-webgl"] });
 
 const DEFAULT_LABELS = ["Esc", "/", "−", "Home", "↑", "End", "PgUp", "Shift", "Tab", "Ctrl", "Alt", "←", "↓", "→", "PgDn", "Enter"];
 try {

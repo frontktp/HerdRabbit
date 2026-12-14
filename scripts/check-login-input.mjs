@@ -8,7 +8,8 @@ const snapshot=JSON.parse(await readFile(new URL('../test/fixtures/fake-state.te
 const {server}=createHerdrHttpServer({herdr:{async snapshot(){return snapshot;},async readPane(){return 'terminal';},async sendText(){},async sendKeys(){}},logger:{info(){},error(){}}});
 server.listen(0,'127.0.0.1');await once(server,'listening');
 const origin='http://127.0.0.1:'+server.address().port;
-const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
+// --disable-webgl: the DOM renderer, whose rows this check reads as text.
+const browser=await chromium.launch({headless:true,args:['--no-sandbox','--disable-webgl']});
 try{
 for(const mobile of [false,true]){
  const page=await browser.newPage({serviceWorkers:'block',viewport:mobile?{width:390,height:844}:{width:1280,height:900},hasTouch:mobile,isMobile:mobile});
