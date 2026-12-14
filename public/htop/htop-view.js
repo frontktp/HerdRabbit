@@ -11,7 +11,7 @@
 //
 // createHtopView() makes one pane's view with the face the Chat lens gives its
 // chats (chat-view.js): root, show, hide, refresh, destroy, visible.
-import { parseHtopScreen, percentText, usageTone } from "./htop-model.js?v=1.4.74";
+import { parseHtopScreen, percentText, usageTone } from "./htop-model.js?v=1.4.75";
 
 // How often the view on screen reads the pane again.
 export const HTOP_REFRESH_MS = 2_000;
