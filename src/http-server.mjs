@@ -40,6 +40,7 @@ import { ConversationService } from "./conversation/service.mjs";
 import { errorResponse } from "./error-response.mjs";
 import { PromptService } from "./prompt/service.mjs";
 import { SlashCommandCatalog } from "./slash-commands.mjs";
+import { WbsService } from "./wbs.mjs";
 import { runLimiter } from "./app-update.mjs";
 import {
   HERDRABBIT_ID, cleanPluginState, validateLogLimit, validatePluginActionId, validatePluginId, validatePluginPaneId,
@@ -121,6 +122,9 @@ const STATIC_FILES = new Map([
   ["/chat/image-viewer.js", { path: `${PUBLIC_DIR}/chat/image-viewer.js`, type: "text/javascript; charset=utf-8" }],
   ["/chat/chat-images.css", { path: `${PUBLIC_DIR}/chat/chat-images.css`, type: "text/css; charset=utf-8" }],
   ["/chat-font-preference.js", { path: `${PUBLIC_DIR}/chat-font-preference.js`, type: "text/javascript; charset=utf-8" }],
+  ["/wbs/wbs-model.js", { path: `${PUBLIC_DIR}/wbs/wbs-model.js`, type: "text/javascript; charset=utf-8" }],
+  ["/wbs/wbs-view.js", { path: `${PUBLIC_DIR}/wbs/wbs-view.js`, type: "text/javascript; charset=utf-8" }],
+  ["/wbs/wbs-view.css", { path: `${PUBLIC_DIR}/wbs/wbs-view.css`, type: "text/css; charset=utf-8" }],
   ["/vendor/simplewebauthn-browser.js", { path: SIMPLEWEBAUTHN_BROWSER_BUNDLE, type: "text/javascript; charset=utf-8" }],
   ["/theme.js", { path: `${PUBLIC_DIR}/theme.js`, type: "text/javascript; charset=utf-8" }],
   ["/styles.css", { path: `${PUBLIC_DIR}/styles.css`, type: "text/css; charset=utf-8" }],
@@ -586,6 +590,8 @@ export function createHerdrHttpServer({
   // The `/` commands a pane's agent takes (src/slash-commands.mjs): names
   // and descriptions only, read from this machine's skill and command files.
   slashCommands = null,
+  // A pane running `wbs` (src/wbs.mjs): its plans, from plan-status's own list.
+  wbs = null,
   // PCs connected with Connect PC (src/server-profiles.mjs), the tailnet look
   // that finds them (`discover`), and what PCs announced about themselves.
   profiles = null,
@@ -626,6 +632,7 @@ export function createHerdrHttpServer({
   const conversationService = conversations ?? new ConversationService({ herdr });
   const conversationMonitor = new ConversationMonitor({ resolve: (paneId) => conversationService.resolve(paneId) });
   const slashCommandCatalog = slashCommands ?? new SlashCommandCatalog({ guard: protectedPaths });
+  const wbsService = wbs ?? new WbsService({ herdr });
   const promptService = prompts ?? new PromptService({
     herdr,
     details: (paneId, snapshot) => conversationService.pendingAsk(paneId, snapshot),
@@ -2120,6 +2127,7 @@ export function createHerdrHttpServer({
     conversationService,
     promptService,
     slashCommandCatalog,
+    wbsService,
     notificationMonitor,
     outputRevisions,
     outputWatcher,

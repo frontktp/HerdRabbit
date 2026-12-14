@@ -12,7 +12,7 @@ import {
   reconcileLiveStatus,
   seenCompletions,
 } from "../ui-model.js?v=1.4.70";
-import { chatAgent } from "../lens-preference.js?v=1.4.70";
+import { chatAgent, lensAgent } from "../lens-preference.js?v=1.4.70";
 import { previewFor } from "../file-preview.js?v=1.4.70";
 import { foldersOf, isFileName, isFolderPath, pathCandidates, trimTrailingSlashes } from "../path-links.js?v=1.4.70";
 import { writePanePreference } from "../pane-preference.js?v=1.4.70";
@@ -59,7 +59,7 @@ export function createSelection(deps) {
     const paneId = idOf(pane, "pane_id", "id");
     const agent = agentForPane(paneId);
     deps.stopTarget = { paneId, agent: chatAgent(pane, agent), status: agentStatus(agent, pane) };
-    deps.chatLens.select(paneId, { agent: chatAgent(pane, agent), status: agentStatus(agent, pane) });
+    deps.chatLens.select(paneId, { agent: lensAgent(pane, agent), status: agentStatus(agent, pane) });
     deps.promptDock?.select(paneId, { agent: chatAgent(pane, agent), status: agentStatus(agent, pane) });
     syncSendButton();
     const workspaceLabel = displayRecordLabel(workspace, "Workspace");

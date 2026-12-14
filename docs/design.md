@@ -135,6 +135,7 @@ HerdRabbit 화면을 만들거나 고칠 때 따르는 규칙이다. 값은 `pub
 | 선 | `--line`, `--hover-line`, `--selected-border`, `--control-line`(입력칸·보조 버튼의 테두리, 바탕과 3:1 이상) |
 | 강조·주 동작 | `--accent`, `--accent-hover`, `--accent-ink`(강조 바탕 위 글자) |
 | 에이전트 상태 | `--working`, `--done`, `--status-ok`, `--status-attention`, `--offline`, `--agent-unknown` |
+| WBS 진행 | `--in-progress`(WBS 렌즈의 진행 중 Step, 노랑. 완료는 `--status-ok`, 막힘·실패는 `--danger`, `public/wbs/wbs-view.css`) |
 | 경고·위험 | `--warning`, `--danger` |
 | 터미널 | `--terminal-bg`, `--terminal-text` (테마와 상관없이 어둡다) |
 | 가림막·그림자 | `--scrim`, `--mobile-shadow` |

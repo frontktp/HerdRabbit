@@ -23,7 +23,7 @@ import { writeExpandedSplitTabIds } from "../workspace-preference.js?v=1.4.70";
 import { readGridFit, readGridFont, writeGridFont } from "../terminal-preference.js?v=1.4.70";
 import { laysOutPanes, followMovedPane } from "../sidebar-drag.js?v=1.4.70";
 import { createTilePicker } from "./tile-picker.js?v=1.4.70";
-import { chatAgent } from "../lens-preference.js?v=1.4.70";
+import { lensAgent } from "../lens-preference.js?v=1.4.70";
 import {
   MAX_SPLITS,
   MAX_TILES,
@@ -121,9 +121,9 @@ export function createPaneViews(deps) {
   // no cells to show a chat in.
   function cellLensFields(paneId, pane, agent, { withChat = true } = {}) {
     if (!withChat || !deps.chatLens) return {};
-    const reads = pane ? chatAgent(pane, agent) : null;
-    const { lens, chatAvailable, chatTitle } = deps.chatLens.cellState(paneId, reads);
-    return { lens, chatAvailable, chatTitle, chatAgent: reads };
+    const reads = pane ? lensAgent(pane, agent) : null;
+    const { lens, chatAvailable, chatTitle, view } = deps.chatLens.cellState(paneId, reads);
+    return { lens, chatAvailable, chatTitle, chatAgent: reads, lensView: view };
   }
 
   // What a cell or a map box says of each pane of `tabId`: its header names
@@ -133,11 +133,13 @@ export function createPaneViews(deps) {
       const paneId = idOf(pane, "pane_id", "id");
       const agent = agentForPane(paneId);
       const status = visibleStatusForPane(paneId, agent, pane);
+      // a pane running wbs is named for what its lens shows (public/wbs/)
+      const wbs = lensAgent(pane, agent) === "wbs";
       return {
         paneId,
-        label: paneDisplayTitle("", pane, "Terminal", agent),
+        label: wbs ? "WBS" : paneDisplayTitle("", pane, "Terminal", agent),
         context: displayRecordLabel(selectedRecordsFor(paneId).workspace, "Workspace"),
-        kind: paneAgentKind(pane, agent),
+        kind: wbs ? "wbs" : paneAgentKind(pane, agent),
         status,
         statusIcon: agentStatusIcon(status),
         statusText: agentStatusLabel(status),

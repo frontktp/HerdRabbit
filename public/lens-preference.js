@@ -128,6 +128,13 @@ export function chatAgent(pane, agent) {
   return CHAT_AGENTS.includes(name) ? name : null;
 }
 
+// What a pane shows in the Chat lens: its agent's conversation (chatAgent),
+// or for a pane running `wbs` (the snapshot's `wbs: true`, src/wbs.mjs) its
+// plans, as "wbs". Null when it has neither.
+export function lensAgent(pane, agent) {
+  return chatAgent(pane, agent) ?? (pane?.wbs === true ? "wbs" : null);
+}
+
 // What the disabled Chat button says, by the reason the server gave.
 const UNAVAILABLE_TEXT = {
   pane_not_found: "Chat is unavailable: this pane is gone.",
@@ -140,6 +147,9 @@ const UNAVAILABLE_TEXT = {
   linked_pc_old: "Chat needs a newer HerdRabbit on that PC: update it there.",
   transcript_missing: "Chat is unavailable: the agent's conversation file was not found.",
   opencode_busy: "OpenCode's database is busy. Trying again shortly.",
+  not_wbs: "WBS appears while wbs runs in a pane on this PC.",
+  wbs_missing: "WBS is unavailable: the wbs script was not found.",
+  wbs_failed: "WBS is unavailable: wbs could not list its plans.",
 };
 
 export function chatUnavailableText(reason) {

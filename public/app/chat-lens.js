@@ -3,6 +3,7 @@ import { createChatLens } from "../chat/chat-view.js?v=1.4.70";
 import { createChatImages } from "../chat/chat-images.js?v=1.4.70";
 import { createImageViewer } from "../chat/image-viewer.js?v=1.4.70";
 import { createChatFind } from "../chat/chat-find.js?v=1.4.70";
+import { createWbsView } from "../wbs/wbs-view.js?v=1.4.70";
 import { composerPlaceholder, createPromptDock, sharedPromptWatch } from "../chat/prompt-card.js?v=1.4.70";
 import { paneServerId } from "../ui-model.js?v=1.4.70";
 import { chatPressTakesComposer } from "../lens-preference.js?v=1.4.70";
@@ -42,6 +43,12 @@ export function createChatPanel(deps) {
   const prompts = sharedPromptWatch(terminalStream);
   // The terminal whose find marks show now (see findTerminal).
   let marked = null;
+  // The WBS views made (a pane running wbs, public/wbs/wbs-view.js): each is
+  // drawn again when the screen turns between a phone's and a desktop's.
+  const wbsViews = new Set();
+  desktopMedia.addEventListener?.("change", () => { for (const view of wbsViews) view.relayout(); });
+  // Whether the pane's lens shows a WBS rather than a conversation.
+  const showsWbs = (paneId) => chatLens.chatFor(paneId)?.kind === "wbs";
 
   const chatLens = createChatLens({
     stage: elements.terminalStage,
@@ -55,6 +62,20 @@ export function createChatPanel(deps) {
     fetchJson: conversationRequest,
     isLinkablePath: isLinkableTerminalPath,
     onOpenPath: openTerminalPath,
+    // A pane running wbs shows its plans in this lens (the button says WBS).
+    views: {
+      wbs: ({ paneId, document: page, onAvailability }) => {
+        const view = createWbsView({
+          paneId, document: page, onAvailability,
+          fetchJson: (path) => api(path),
+          compact: () => !desktopMedia.matches,
+        });
+        const destroy = view.destroy;
+        view.destroy = () => { wbsViews.delete(view); destroy(); };
+        wbsViews.add(view);
+        return view;
+      },
+    },
     // An agent's `![](path)` images, from the Files tab's file route, resolved
     // against the pane's folder as its path links are.
     images: createChatImages({
@@ -77,7 +98,10 @@ export function createChatPanel(deps) {
     // chosen in one. They are drawn again, which hands them back here.
     onCellsChange: () => renderPaneViews(),
     onCells: (cells, paneId) => placePromptCards(cells, paneId),
-    onLensChange: (lens, paneId, previous) => {
+    onLensChange: (lens, paneId, previous, kind) => {
+      // A WBS is read only: the composer, whose words would go to wbs's
+      // keys, hides over it (public/wbs/wbs-view.css), and shows again in Terminal.
+      document.body.dataset.lensView = kind ?? "terminal";
       const grid = gridShown();
       // `previous` follows a pane renamed under it (a move to another workspace).
       // A grid cell's terminal is its own, not the single one, and Herdr's view
@@ -294,7 +318,8 @@ export function createChatPanel(deps) {
   function syncTerminalFind() {
     const { paneId, mirrored } = terminalFindTarget();
     terminalFind.setPane(mirrored ? null : paneId);
-    terminalFindButton.hidden = !paneId;
+    // a WBS has no find of its own: the browser's stays
+    terminalFindButton.hidden = !paneId || (chatLens.lens === "chat" && showsWbs(chatLens.paneId));
     const shortcut = FIND_SHORTCUT_MAC ? "Cmd+F" : "Ctrl+F";
     // Over the Chat lens the same button finds in the conversation.
     if (chatLens.lens === "chat") {
@@ -339,7 +364,7 @@ export function createChatPanel(deps) {
 
   function openChatFind() {
     const chat = chatLens.lens === "chat" ? chatLens.chatFor(chatLens.paneId) : null;
-    if (!chat) return false;
+    if (!chat || chat.kind === "wbs") return false;
     chatFind.show(chat);
     syncTerminalFind();
     return true;
@@ -376,7 +401,7 @@ export function createChatPanel(deps) {
     if (!typing && !inFind && active instanceof HTMLElement &&
         (active.isContentEditable || active.matches("input, textarea, select"))) return;
     if (chatLens.lens === "chat") {
-      if (!chatLens.chatFor(chatLens.paneId)) return;
+      if (!chatLens.chatFor(chatLens.paneId) || showsWbs(chatLens.paneId)) return;
       event.preventDefault();
       event.stopPropagation();
       openChatFind();

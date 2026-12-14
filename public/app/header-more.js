@@ -11,6 +11,7 @@ const ICONS = Object.freeze({
   apply: ["M3 4h18v16H3zM12 4v16", "m7.5 12 2.5 2.5L15 9.5"],
   close: ["M6 6l12 12M18 6 6 18"],
   chat: ["M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8l-4 3.5V17H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z"],
+  wbs: ["M4 6h9M7 12h10M10 18h10"],
   terminal: ["M3 4h18v16H3z", "m7 9 3 3-3 3M13 15h4"],
   find: ["M10 4a6 6 0 1 0 0 12a6 6 0 1 0 0-12Z", "m14.5 14.5 5.5 5.5"],
 });
@@ -28,7 +29,9 @@ export function headerMoreActions({ gridBack, viewBack, viewApply, viewClose, le
   if (shown(viewClose)) add("view-close", "Close split view", ICONS.close, viewClose);
   // Only the lens that is not showing: the screen already shows the other.
   if (shown(lensSwitch)) {
-    if (lensChat?.getAttribute("aria-pressed") !== "true" && enabled(lensChat)) add("lens-chat", "Show chat", ICONS.chat, lensChat);
+    // a pane running wbs: the same button shows its WBS
+    const wbs = lensChat?.dataset?.view === "wbs";
+    if (lensChat?.getAttribute("aria-pressed") !== "true" && enabled(lensChat)) add("lens-chat", wbs ? "Show WBS" : "Show chat", wbs ? ICONS.wbs : ICONS.chat, lensChat);
     if (lensTerminal?.getAttribute("aria-pressed") !== "true" && enabled(lensTerminal)) add("lens-terminal", "Show terminal", ICONS.terminal, lensTerminal);
   }
   if (enabled(findButton)) add("find", findButton.getAttribute("aria-label") || "Find", ICONS.find, findButton);
@@ -75,7 +78,7 @@ export function createHeaderMore({ slot, title, controls, sidebarActionMenu }) {
 
   const observer = new MutationObserver(render);
   for (const element of watched) {
-    observer.observe(element, { attributes: true, attributeFilter: ["hidden", "aria-pressed", "aria-disabled", "aria-label"] });
+    observer.observe(element, { attributes: true, attributeFilter: ["hidden", "aria-pressed", "aria-disabled", "aria-label", "data-view"] });
   }
   observer.observe(title, { childList: true, characterData: true, subtree: true });
   render();

@@ -25,6 +25,7 @@ import {
 } from "./http-basics.mjs";
 import { paneCommandTarget } from "./slash-commands.mjs";
 import { paneForegroundProcesses } from "./pane-agent.mjs";
+import { WbsUnavailable } from "./wbs.mjs";
 
 const LOCAL_SERVER = "local";
 const DEFAULT_OUTPUT_LINES = 200;
@@ -90,6 +91,7 @@ export function createPaneRoutes({
   conversationService,
   promptService,
   slashCommandCatalog,
+  wbsService = null,
   notificationMonitor = null,
   outputRevisions,
   outputWatcher,
@@ -207,6 +209,22 @@ export function createPaneRoutes({
         return;
       }
       sendJson(response, 200, answer);
+    } },
+
+    // A pane running `wbs`: its plans as plan-status's `list --json` printed
+    // them ({ tasks }), for the WBS lens. A pane that is not running wbs (or a
+    // connected PC's, whose processes this machine cannot see) is a 404 whose
+    // details.reason says why.
+    { method: "GET", pattern: pane("/wbs"), async handle({ request, response, match }) {
+      requireSameOrigin(request);
+      const paneId = decodePaneId(match[1]);
+      if (!wbsService) throw new HttpError(404, "wbs_unavailable", "WBS is not available here.", { reason: "not_wbs" });
+      try {
+        sendJson(response, 200, await wbsService.list(paneId));
+      } catch (error) {
+        if (!(error instanceof WbsUnavailable)) throw error;
+        throw new HttpError(error.reason === "wbs_failed" ? 502 : 404, "wbs_unavailable", error.message, { reason: error.reason });
+      }
     } },
 
     // One tool call's whole output (capped), which a page only previews.
