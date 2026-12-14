@@ -12,6 +12,11 @@
     "task": {
       "title": "Task 1: 라우트 구현 <b>1</b>"
     },
+    "pull_request": {
+      "number": 101,
+      "state": "MERGED",
+      "url": "https://example.com/pull/101"
+    },
     "progress": {
       "done": 6,
       "total": 6,
@@ -163,6 +168,11 @@
     "task": {
       "title": "Task 2: 라우트 구현 <b>2</b>",
       "issue_url": "https://example.com/issues/2"
+    },
+    "pull_request": {
+      "number": 102,
+      "state": "OPEN",
+      "url": "https://example.com/pull/102"
     },
     "progress": {
       "done": 9,
@@ -412,6 +422,11 @@
       "title": "Task 3: 라우트 구현 <b>3</b>",
       "issue_url": "https://example.com/issues/3"
     },
+    "pull_request": {
+      "number": 103,
+      "state": "CLOSED",
+      "url": "https://example.com/pull/103"
+    },
     "progress": {
       "done": 5,
       "total": 6,
@@ -576,6 +591,7 @@
       "title": "Task 4: 라우트 구현 <b>4</b>",
       "issue_url": "https://example.com/issues/4"
     },
+    "pull_request": null,
     "progress": {
       "done": 9,
       "total": 10,

@@ -180,6 +180,35 @@ body[data-lens-view="wbs"] .input-composer {
   flex-wrap: nowrap;
 }
 
+/* A Task row that is too narrow for its flag badges shows a dot instead (the
+   row's title and the Step rows and plan have the flags). */
+.wbs-gantt-label.is-task-label {
+  container-type: inline-size;
+}
+
+.wbs-attention-dot {
+  display: none;
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--wbs-run);
+}
+
+.wbs-attention-dot.is-danger {
+  background: var(--wbs-stop);
+}
+
+@container (max-width: 560px) {
+  .wbs-gantt-label .wbs-badges {
+    display: none;
+  }
+
+  .wbs-attention-dot {
+    display: inline-block;
+  }
+}
+
 .wbs-story {
   margin: 0;
   color: var(--workspace-heading);
@@ -332,6 +361,7 @@ button.wbs-gantt-label:hover {
 
 .wbs-plan-open {
   flex: 0 1 auto;
+  min-width: 8em;
   min-height: 28px;
   font-weight: 600;
 }
@@ -737,6 +767,49 @@ button.wbs-gantt-label:hover {
 .wbs-link {
   color: var(--accent);
 }
+
+/* "#12" and "PR #34" beside a Task's name (the state is the number's colour; the Task's own screens have the words).
+   The numbers are never hidden or cut: the name gives way first (down to about 8em),
+   and in a gantt row the flag badges before that (see .wbs-attention-dot). */
+.wbs-refs {
+  flex: 0 0 auto;
+  display: inline-block;
+  font-size: var(--font-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* The state of a pull request in the Story plan's rows stays on one line. */
+.wbs-plan-item-top .ui-badge,
+.wbs-plan-item-top .wbs-count {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.wbs-plan-item-top .wbs-name {
+  flex: 0 1 auto;
+}
+
+.wbs-ref + .wbs-ref {
+  margin-left: var(--space-1-5);
+}
+
+.wbs-ref {
+  color: var(--muted);
+  text-decoration: none;
+}
+
+a.wbs-ref.is-issue {
+  color: var(--accent);
+}
+
+a.wbs-ref:hover {
+  text-decoration: underline;
+}
+
+.wbs-ref.is-pr.tone-done { color: var(--wbs-done); }
+.wbs-ref.is-pr.tone-run { color: var(--wbs-run); }
+.wbs-ref.is-pr.tone-stop { color: var(--wbs-stop); }
 
 .wbs-step-row {
   width: 100%;

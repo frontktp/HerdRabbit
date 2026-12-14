@@ -11,7 +11,7 @@
 // lens places it where a conversation would go.
 import {
   blockerText, clockText, currentStep, formatMinutes, ganttRange, isActiveTask, lifecycleLabel, placeSpan,
-  stepMinutes, stepSegments, stepStateLabel, stepSymbol, stepTone, storyGroups, taskAttention, taskLink,
+  stepMinutes, stepSegments, stepStateLabel, stepSymbol, stepTone, storyGroups, taskAttention, taskIssueNumber, taskLink, taskPullRequest,
   taskProgress, taskSpan, taskSteps, taskTitle, taskTone, timeTicks, viewRange, widthLabel, nextWidth,
 } from "./wbs-model.js?v=1.4.74";
 
@@ -87,6 +87,56 @@ function storyHeading(document, story, tag = "h3") {
   return heading;
 }
 
+// A Task's issue and pull request as the page shows them, one place for every
+// screen: [{ kind, text, full, href, title }] ("#12" / "PR #34", and "Issue #12" /
+// "PR #34 Merged" in full), the issue first. Nothing for a Task without them
+// (older plan-status output has no pull_request). The state of a pull request
+// is its tone's colour in a row, and its word in the Task's own screens.
+function taskRefList(task) {
+  const list = [];
+  const issue = taskIssueNumber(task);
+  const pr = taskPullRequest(task);
+  if (issue !== null) list.push({ kind: "issue", text: `#${issue}`, full: `Issue #${issue}`, href: taskLink(task), title: `Issue #${issue}`, tone: "" });
+  if (pr) {
+    const text = `PR #${pr.number}`;
+    list.push({ kind: "pr", text, full: pr.label ? `${text} ${pr.label}` : text, href: pr.url, title: pr.label ? `Pull request #${pr.number}, ${pr.label.toLowerCase()}` : `Pull request #${pr.number}`, tone: pr.tone });
+  }
+  return list;
+}
+
+// One of them as a link (when it has an address and links are allowed here:
+// not inside a button) or as text. `full`: the words of the Task's own screens.
+function refNode(document, ref, { links = true, full = false, className = "wbs-ref" } = {}) {
+  const link = links && ref.href;
+  return el(document, link ? "a" : "span", {
+    className: `${className} is-${ref.kind}${ref.tone ? ` tone-${ref.tone}` : ""}`,
+    text: full ? ref.full : ref.text,
+    attrs: { href: link ? ref.href : null, target: link ? "_blank" : null, rel: link ? "noopener noreferrer" : null, title: ref.title, "aria-label": full ? null : ref.full === ref.text ? null : ref.title },
+  });
+}
+
+// The small numbers beside a Task's name in a row or card. Links where the row
+// is not itself a button; plain text inside one.
+function taskRefs(document, task, { links = true } = {}) {
+  const list = taskRefList(task);
+  if (!list.length) return null;
+  const refs = el(document, "span", { className: "wbs-refs" });
+  for (const ref of list) refs.append(refNode(document, ref, { links }));
+  return refs;
+}
+
+// The issue and pull request links of a Task's own screen, into its meta line.
+// An issue link whose address has no /issues/N (a Notion page, say) is still
+// there, as "Issue".
+function appendTaskLinks(document, meta, task) {
+  const list = taskRefList(task);
+  const href = taskLink(task);
+  if (href && !list.some((ref) => ref.kind === "issue")) list.unshift({ kind: "issue", text: "Issue", full: "Issue", href, title: "Issue", tone: "" });
+  for (const ref of list) {
+    if (ref.href || ref.kind === "pr") meta.append(refNode(document, ref, { full: true, className: "wbs-link wbs-ref" }));
+  }
+}
+
 // A Task row's head: the arrow folds its Steps, the name opens its plan.
 function taskHead(document, task, expanded) {
   const toggle = el(document, "button", {
@@ -96,7 +146,8 @@ function taskHead(document, task, expanded) {
   });
   const plan = el(document, "button", { className: "wbs-plan-open", attrs: { type: "button", "data-action": "plan", "data-key": task.key } });
   plan.append(el(document, "span", { className: "wbs-name", text: taskTitle(task) }));
-  return [toggle, plan];
+  const refs = taskRefs(document, task);
+  return refs ? [toggle, plan, refs] : [toggle, plan];
 }
 
 function percent(fraction) {
@@ -146,11 +197,18 @@ export function renderGantt(document, tasks, { now, open = new Set(), selected =
     for (const task of group.tasks) {
       const expanded = open.has(task.key);
       const row = el(document, "div", { className: `wbs-gantt-row is-task tone-${taskTone(task)}` });
-      const label = el(document, "div", { className: "wbs-gantt-label wbs-task-line" });
+      const label = el(document, "div", { className: "wbs-gantt-label wbs-task-line is-task-label" });
       label.append(...taskHead(document, task, expanded), el(document, "span", { className: "wbs-count", text: taskProgress(task).text }));
       if (!isActiveTask(task) && lifecycleLabel(task)) label.append(el(document, "span", { className: "ui-badge", text: lifecycleLabel(task) }));
       // the Step each flag is on shows in its own row
       label.append(attentionBadges(document, task, { withStep: false }));
+      // too narrow for the badges (see the CSS): a dot, and the flags in the row's title
+      const flags = taskAttention(task);
+      if (flags.length) {
+        const words = [...new Set(flags.map((item) => item.label))].join(", ");
+        label.setAttribute("title", words);
+        label.append(el(document, "span", { className: `wbs-attention-dot${flags.some((item) => item.tone === "danger") ? " is-danger" : ""}`, attrs: { "aria-label": words } }));
+      }
       const track = el(document, "div", { className: "wbs-track" });
       const span = taskSpan(task, now);
       const place = span && placeSpan(range, span.start, span.end);
@@ -253,6 +311,8 @@ export function renderCards(document, tasks) {
       const card = el(document, "button", { className: `wbs-card tone-${taskTone(task)}`, attrs: { type: "button", "data-action": "task", "data-key": task.key } });
       const top = el(document, "span", { className: "wbs-card-top" });
       top.append(el(document, "span", { className: "wbs-name", text: taskTitle(task) }));
+      const cardRefs = taskRefs(document, task, { links: false });
+      if (cardRefs) top.append(cardRefs);
       if (!isActiveTask(task) && lifecycleLabel(task)) top.append(el(document, "span", { className: "ui-badge", text: lifecycleLabel(task) }));
       const current = currentStep(task);
       const now = el(document, "span", { className: "wbs-card-current" });
@@ -289,8 +349,7 @@ export function renderTaskSteps(document, task, { back = "Tasks", plan = false }
   const meta = el(document, "p", { className: "wbs-task-meta" });
   meta.append(el(document, "span", { className: "wbs-count", text: `${taskProgress(task).text} steps done` }));
   if (lifecycleLabel(task)) meta.append(el(document, "span", { className: "ui-badge", text: lifecycleLabel(task) }));
-  const link = taskLink(task);
-  if (link) meta.append(el(document, "a", { className: "wbs-link", text: "Issue", attrs: { href: link, target: "_blank", rel: "noopener noreferrer" } }));
+  appendTaskLinks(document, meta, task);
   head.append(meta, stageBar(document, task));
   const intent = textOf(task.intent);
   if (intent) head.append(el(document, "p", { className: "wbs-intent", text: intent }));
@@ -390,6 +449,8 @@ export function renderStoryPlan(document, story, tasks, { back = null, close = f
     const top = el(document, "span", { className: "wbs-plan-item-top" });
     top.append(el(document, "span", { className: "wbs-name", text: taskTitle(task) }),
       el(document, "span", { className: "wbs-count", text: taskProgress(task).text }));
+    const itemRefs = taskRefs(document, task, { links: false });
+    if (itemRefs) top.append(itemRefs);
     if (lifecycleLabel(task)) top.append(el(document, "span", { className: "ui-badge", text: lifecycleLabel(task) }));
     button.append(top);
     const intent = textOf(task.intent);
@@ -434,8 +495,7 @@ export function renderTaskPlan(document, task, { back = null, close = false } = 
   const meta = el(document, "p", { className: "wbs-step-state" });
   meta.append(el(document, "span", { className: "wbs-count", text: `${taskProgress(task).text} steps done` }));
   if (lifecycleLabel(task)) meta.append(el(document, "span", { className: "ui-badge", text: lifecycleLabel(task) }));
-  const link = taskLink(task);
-  if (link) meta.append(el(document, "a", { className: "wbs-link", text: "Issue", attrs: { href: link, target: "_blank", rel: "noopener noreferrer" } }));
+  appendTaskLinks(document, meta, task);
   box.append(meta);
   const section = (heading, body) => {
     const part = el(document, "section", { className: "wbs-section" });

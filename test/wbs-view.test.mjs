@@ -280,6 +280,65 @@ test("a phone opens a story's plan from its heading, and a task's steps show its
   assert.equal(all(root, "wbs-step-row").length, 8);
 });
 
+test("a Task shows its issue number and pull request: links beside a name, text inside a button, the state in full only on its own screens, nothing when it has none", () => {
+  const document = fakeDocument();
+  const withIssue = LIST.find((task) => task.key === "demo-repo/task-2"); // issue 2, pull request 102 open
+  const merged = LIST.find((task) => task.key === "demo-repo/task-1"); // no issue, pull request 101 merged
+  const none = LIST.find((task) => task.key === "demo-repo/task-4"); // pull_request: null
+  const older = { ...LIST.find((task) => task.key === "demo-repo/task-5") };
+  delete older.pull_request; // output from before the field existed
+  const tasks = [merged, withIssue, none, older];
+  const refs = (root, key) => all(root, "wbs-refs").filter((node) => node.parentNode.children.some((child) => child.dataset?.key === key));
+
+  // gantt and table: the name is a button of its own, so the numbers are links beside it
+  for (const root of [renderGantt(document, tasks, { now: NOW }), renderTable(document, tasks)]) {
+    const [issue, pr] = refs(root, "demo-repo/task-2")[0].children;
+    assert.deepEqual([issue.tagName, issue.textContent, issue.getAttribute("href")], ["A", "#2", "https://example.com/issues/2"]);
+    assert.deepEqual([pr.tagName, pr.textContent, pr.getAttribute("href"), pr.className], ["A", "PR #102", "https://example.com/pull/102", "wbs-ref is-pr tone-run"]);
+    assert.deepEqual(refs(root, "demo-repo/task-1")[0].children.map((node) => node.textContent), ["PR #101"]);
+    assert.equal(refs(root, "demo-repo/task-4")[0]?.children.map((node) => node.textContent).join() ?? "#4", "#4", "an issue, no pull request");
+    assert.equal(refs(root, "demo-repo/task-5")[0]?.children.map((node) => node.textContent).join(), "#5", "older output still draws");
+  }
+
+  // a card is one button: text, no links in it
+  const cards = renderCards(document, tasks);
+  const card = all(cards, "wbs-card").find((button) => button.dataset.key === "demo-repo/task-2");
+  assert.equal(all(card, "wbs-refs")[0].textContent, "#2PR #102");
+  assert.equal(card.querySelectorAll("a").length, 0);
+  assert.equal(all(cards, "wbs-card").find((button) => button.dataset.key === "demo-repo/task-1").querySelectorAll("a").length, 0);
+
+  // a row says the state by colour (and its title); a bare number for a state it does not know
+  assert.equal(refs(renderTable(document, tasks), "demo-repo/task-1")[0].children[0].getAttribute("title"), "Pull request #101, merged");
+  const draft = { ...withIssue, key: "k-draft", pull_request: { number: 5, state: "DRAFT", url: null } };
+  const [, draftRef] = refs(renderTable(document, [draft]), "k-draft")[0].children;
+  assert.deepEqual([draftRef.tagName, draftRef.textContent, draftRef.className], ["SPAN", "PR #5", "wbs-ref is-pr tone-unknown"]);
+
+  // the Task's own screens: the links
+  for (const render of [renderTaskSteps, renderTaskPlan]) {
+    const screen = render(document, withIssue);
+    const links = all(screen, "wbs-link");
+    assert.deepEqual(links.map((link) => [link.textContent, link.getAttribute("href")]),
+      [["Issue #2", "https://example.com/issues/2"], ["PR #102 Open", "https://example.com/pull/102"]]);
+    assert.equal(all(render(document, merged), "wbs-link").map((link) => link.textContent).join(), "PR #101 Merged");
+    assert.equal(all(render(document, older), "wbs-link").map((link) => link.textContent).join(), "Issue #5");
+  }
+});
+
+test("an issue address without /issues/N is an Issue link without a number, and a pull request address is not an issue", () => {
+  const document = fakeDocument();
+  const base = LIST.find((task) => task.key === "demo-repo/task-4");
+  for (const render of [renderTaskSteps, renderTaskPlan]) {
+    const notion = render(document, { ...base, pull_request: null, task: { issue_url: "https://www.notion.so/ws/Task-abc123" } });
+    assert.deepEqual(all(notion, "wbs-link").map((link) => [link.textContent, link.getAttribute("href")]), [["Issue", "https://www.notion.so/ws/Task-abc123"]]);
+    const pull = render(document, { ...base, pull_request: null, task: { issue_url: "https://github.com/o/r/pull/9" } });
+    assert.deepEqual(all(pull, "wbs-link").map((link) => link.textContent), ["Issue"], "still a link, but no number");
+    assert.equal(all(render(document, { ...base, pull_request: null, task: {} }), "wbs-link").length, 0);
+  }
+  // a row has no number for either
+  const row = renderTable(document, [{ ...base, pull_request: null, task: { issue_url: "https://github.com/o/r/pull/9" } }]);
+  assert.equal(all(row, "wbs-refs").length, 0);
+});
+
 test("a phone shows task cards, then a task's steps, then one step's record", () => {
   const document = fakeDocument();
   const cards = renderCards(document, LIST);

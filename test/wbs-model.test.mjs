@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import {
   blockerText, clockText, currentStep, flagLabel, flagTone, formatMinutes, ganttRange, isActiveTask, lifecycleLabel,
-  placeSpan, stepMinutes, stepSegments, stepStateLabel, stepSymbol, stepTone, storyGroups, taskAttention, taskLink,
+  placeSpan, stepMinutes, stepSegments, stepStateLabel, stepSymbol, stepTone, storyGroups, taskAttention, taskIssueNumber, taskLink, taskPullRequest,
   taskProgress, taskSpan, taskTitle, taskTone, timeTicks, viewRange, nextWidth, widthLabel, GANTT_WIDTHS,
 } from "../public/wbs/wbs-model.js";
 
@@ -100,6 +100,24 @@ test("a task reads as its title, progress, current step and what needs a look", 
   assert.equal(taskLink(task), "https://example.com/issues/6");
   assert.equal(taskLink({ task: { issue_url: "javascript:alert(1)" } }), null);
   assert.equal(taskLink({ task: { issue_url: "not a url" } }), null);
+
+  // the issue's number: from /issues/N only
+  assert.equal(taskIssueNumber(task), 6);
+  assert.equal(taskIssueNumber({ task: { issue_url: "https://github.com/o/r/issues/12/" } }), 12);
+  assert.equal(taskIssueNumber({ task: { issue_url: "https://github.com/o/r/pull/12" } }), null, "a pull request link is not an issue");
+  assert.equal(taskIssueNumber({ task: { issue_url: "javascript:alert(1)//issues/3" } }), null);
+  assert.equal(taskIssueNumber({}), null);
+
+  // the pull request: from plan-status's pull_request; older output has none
+  assert.deepEqual(taskPullRequest({ pull_request: { number: 7, state: "MERGED", url: "https://github.com/o/r/pull/7" } }),
+    { number: 7, state: "MERGED", label: "Merged", tone: "done", url: "https://github.com/o/r/pull/7" });
+  assert.equal(taskPullRequest({ pull_request: { number: 8, state: "OPEN", url: null } }).url, null);
+  assert.equal(taskPullRequest({ pull_request: { number: 8, state: "OPEN", url: "javascript:alert(1)" } }).url, null);
+  assert.equal(taskPullRequest({ pull_request: { number: 9, state: "CLOSED" } }).tone, "stop");
+  assert.deepEqual([taskPullRequest({ pull_request: { number: 9, state: "DRAFT" } }).label, taskPullRequest({ pull_request: { number: 9, state: "DRAFT" } }).tone], ["", "unknown"], "an unknown state has no label and its own tone");
+  for (const none of [{}, { pull_request: null }, { pull_request: "7" }, { pull_request: { number: "7" } }, { pull_request: { number: 0 } }, null]) {
+    assert.equal(taskPullRequest(none), null);
+  }
 
   // attention is plan-status's own list, labelled
   const flagged = LIST.find((item) => item.attention.length === 2);
