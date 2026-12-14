@@ -1,6 +1,6 @@
-import { agentCompletionIdentity, agentStatus, visibleAgentStatus } from "../ui-model.js?v=1.4.73";
-import { writeAcknowledgedCompletions } from "../completion-preference.js?v=1.4.73";
-import { array } from "./dom.js?v=1.4.73";
+import { agentCompletionIdentity, agentStatus, visibleAgentStatus } from "../ui-model.js?v=1.4.74";
+import { writeAcknowledgedCompletions } from "../completion-preference.js?v=1.4.74";
+import { array } from "./dom.js?v=1.4.74";
 
 export function idOf(record, ...keys) {
   for (const key of keys) {
