@@ -254,6 +254,10 @@ const CHAT_ICON = [["path", { d: "M4 4.5h12a1.5 1.5 0 0 1 1.5 1.5v7a1.5 1.5 0 0 
   ["path", { d: "M6.5 8.5h7M6.5 11h4.5" }]];
 // A pane running wbs: its Chat button shows the WBS (#lens-chat's second icon).
 const WBS_ICON = [["path", { d: "M3 5h8M6 10h9M9 15h8" }]];
+// A pane running htop: its Chat button shows htop (#lens-chat's third icon).
+const HTOP_ICON = [["path", { d: "M4 16V9M8 16V4M12 16V11M16 16V6" }]];
+// What a cell's Chat button says for each view it shows.
+const LENS_BUTTON_WORDS = Object.freeze({ chat: "Show the conversation", wbs: "Show the WBS", htop: "Show htop" });
 const TERMINAL_ICON = [["rect", { x: "2.5", y: "3.5", width: "15", height: "13", rx: "1.5" }], ["path", { d: "m6 8 2.5 2L6 12M10.5 12.5h3.5" }]];
 
 function icon(path, { box = "0 0 24 24", className = null } = {}) {
@@ -761,10 +765,11 @@ export function createPaneGrid({ host, xterm, credentials, fontSize, menuFor, on
     cell.chatButton.setAttribute("aria-pressed", String(lens === "chat"));
     cell.terminalButton.setAttribute("aria-pressed", String(lens === "terminal"));
     cell.chatButton.setAttribute("aria-disabled", String(!shown.chatEnabled));
-    // a pane running wbs shows its plans in this lens (public/wbs/wbs-view.js)
-    const wbs = pane.lensView === "wbs";
-    cell.chatButton.dataset.view = wbs ? "wbs" : "chat";
-    cell.chatButton.setAttribute("aria-label", `${wbs ? "Show the WBS" : "Show the conversation"} of ${pane.label}`);
+    // a pane running wbs shows its plans in this lens (public/wbs/wbs-view.js),
+    // and a pane running htop htop's screen read apart (public/htop/htop-view.js)
+    const view = Object.hasOwn(LENS_BUTTON_WORDS, pane.lensView ?? "") ? pane.lensView : "chat";
+    cell.chatButton.dataset.view = view;
+    cell.chatButton.setAttribute("aria-label", `${LENS_BUTTON_WORDS[view]} of ${pane.label}`);
     cell.terminalButton.setAttribute("aria-label", `Show the terminal of ${pane.label}`);
     cell.chatButton.title = !available ? pane.chatTitle ?? "Chat is unavailable for this pane."
       : !roomy ? CHAT_CELL_TOO_SMALL : pane.chatTitle ?? "Show the conversation";
@@ -785,7 +790,8 @@ export function createPaneGrid({ host, xterm, credentials, fontSize, menuFor, on
     lensSwitch.setAttribute("role", "group");
     const chatButton = element("button", "pane-grid-lens-chat");
     chatButton.type = "button";
-    chatButton.append(icon(CHAT_ICON, { box: "0 0 20 20", className: "lens-icon" }), icon(WBS_ICON, { box: "0 0 20 20", className: "lens-icon lens-icon-wbs" }));
+    chatButton.append(icon(CHAT_ICON, { box: "0 0 20 20", className: "lens-icon" }), icon(WBS_ICON, { box: "0 0 20 20", className: "lens-icon lens-icon-wbs" }),
+      icon(HTOP_ICON, { box: "0 0 20 20", className: "lens-icon lens-icon-htop" }));
     const terminalButton = element("button", "pane-grid-lens-terminal");
     terminalButton.type = "button";
     terminalButton.title = "Show the terminal";

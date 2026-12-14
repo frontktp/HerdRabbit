@@ -3,12 +3,14 @@
 // not recognise as an agent. This names such a pane as Claude on the job's
 // session, in the snapshot itself, so the page treats it like any Claude pane.
 // The same look at an agent-less pane's process marks a pane running `wbs`
-// (`wbs: true`, src/wbs.mjs), which the page offers the WBS lens for.
+// (`wbs: true`, src/wbs.mjs), which the page offers the WBS lens for, and a
+// pane running htop (`htop: true`, src/htop.mjs), which it offers the htop lens for.
 import { basename, join } from "node:path";
 import { JOB_SHORT_ID, claudeProjectDir, readTail } from "./conversation/claude.mjs";
 import { defaultClaudeConfigDir, localTranscriptStore, readBackgroundJob } from "./conversation/stores.mjs";
 import { paneAgentName, paneForegroundProcesses } from "./pane-agent.mjs";
 import { wbsTargetOf } from "./wbs.mjs";
+import { runsHtop } from "./htop.mjs";
 
 export const ATTACH_SOURCE = "herdrabbit:attach";
 // How long what a pane's process is stays believed before it is looked at
@@ -85,6 +87,7 @@ export class AttachedClaudePanes {
     const looks = await Promise.all(candidates.map((pane) => this.#process(herdr, pane)));
     await Promise.all(candidates.map(async (pane, index) => {
       if (looks[index]?.wbs) pane.wbs = true;
+      if (looks[index]?.htop) pane.htop = true;
       const short = looks[index]?.short;
       if (!short) return;
       const job = await jobState(this.configDir, short, (path, since) => this.#wentOn(path, since));
@@ -126,27 +129,28 @@ export class AttachedClaudePanes {
   }
 
   // What a pane's foreground process is: { short } the job it attaches to
-  // (or null) and { wbs } whether it is wbs, or null when not known in time. A
-  // known answer is returned at once even when stale; a stale one is
-  // refreshed behind it.
+  // (or null), { wbs } whether it is wbs and { htop } whether it is htop, or
+  // null when not known in time. A known answer is returned at once even when
+  // stale; a stale one is refreshed behind it.
   async #process(herdr, pane) {
     const key = this.#key(herdr, pane);
     const known = this.#cache.get(key);
     if (known) {
       if (!known.pending && this.now() - known.at >= PROCESS_TTL_MS) void this.#look(herdr, key, pane);
-      return { short: known.short, wbs: known.wbs };
+      return { short: known.short, wbs: known.wbs, htop: known.htop };
     }
     const first = this.#look(herdr, key, pane);
     return Promise.race([first, new Promise((resolve) => setTimeout(() => resolve(null), FIRST_LOOK_MS).unref?.())]);
   }
 
   #look(herdr, key, pane) {
-    const entry = this.#cache.get(key) ?? { at: 0, short: null, wbs: false, pending: null };
+    const entry = this.#cache.get(key) ?? { at: 0, short: null, wbs: false, htop: false, pending: null };
     entry.pending = paneForegroundProcesses(herdr, pane.pane_id)
       .then((processes) => {
         entry.short = processes.map(attachedJobShort).find(Boolean) ?? null;
         entry.wbs = processes.some((processInfo) => wbsTargetOf(processInfo) !== null);
-        return { short: entry.short, wbs: entry.wbs };
+        entry.htop = processes.some(runsHtop);
+        return { short: entry.short, wbs: entry.wbs, htop: entry.htop };
       })
       .catch(() => null)
       .finally(() => {

@@ -129,10 +129,11 @@ export function chatAgent(pane, agent) {
 }
 
 // What a pane shows in the Chat lens: its agent's conversation (chatAgent),
-// or for a pane running `wbs` (the snapshot's `wbs: true`, src/wbs.mjs) its
-// plans, as "wbs". Null when it has neither.
+// for a pane running `wbs` (the snapshot's `wbs: true`, src/wbs.mjs) its
+// plans, as "wbs", and for a pane running htop (`htop: true`, src/htop.mjs)
+// htop's screen read apart, as "htop". Null when it has none of them.
 export function lensAgent(pane, agent) {
-  return chatAgent(pane, agent) ?? (pane?.wbs === true ? "wbs" : null);
+  return chatAgent(pane, agent) ?? (pane?.wbs === true ? "wbs" : pane?.htop === true ? "htop" : null);
 }
 
 // What the disabled Chat button says, by the reason the server gave.
@@ -150,6 +151,7 @@ const UNAVAILABLE_TEXT = {
   not_wbs: "WBS appears while wbs runs in a pane on this PC.",
   wbs_missing: "WBS is unavailable: the wbs script was not found.",
   wbs_failed: "WBS is unavailable: wbs could not list its plans.",
+  htop_unreadable: "htop is unavailable: the pane's screen could not be read.",
 };
 
 export function chatUnavailableText(reason) {

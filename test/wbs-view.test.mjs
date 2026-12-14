@@ -337,8 +337,9 @@ test("over a WBS the composer hides, and a wbs pane's tab is named WBS", async (
   assert.match(lens, /onLensChange: \(lens, paneId, previous, kind\) => \{[\s\S]*?document\.body\.dataset\.lensView = kind \?\? "terminal";/u);
   // a pane turning from a chat into a WBS (or back) in the same lens is a change too
   assert.match(chat, /shownKind !== reported\.kind/u);
-  assert.match(views, /label: wbs \? "WBS" : paneDisplayTitle/u);
-  assert.match(views, /kind: wbs \? "wbs" : paneAgentKind/u);
+  assert.match(views, /const named = view === "wbs" \? "WBS" : view === "htop" \? "htop" : null;/u);
+  assert.match(views, /label: named \?\? paneDisplayTitle/u);
+  assert.match(views, /kind: named \? view : paneAgentKind/u);
   assert.match(icons, /wbs: \{ strokes:/u);
 });
 

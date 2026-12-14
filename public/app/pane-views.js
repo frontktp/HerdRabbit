@@ -133,13 +133,14 @@ export function createPaneViews(deps) {
       const paneId = idOf(pane, "pane_id", "id");
       const agent = agentForPane(paneId);
       const status = visibleStatusForPane(paneId, agent, pane);
-      // a pane running wbs is named for what its lens shows (public/wbs/)
-      const wbs = lensAgent(pane, agent) === "wbs";
+      // a pane running wbs or htop is named for what its lens shows (public/wbs/, public/htop/)
+      const view = lensAgent(pane, agent);
+      const named = view === "wbs" ? "WBS" : view === "htop" ? "htop" : null;
       return {
         paneId,
-        label: wbs ? "WBS" : paneDisplayTitle("", pane, "Terminal", agent),
+        label: named ?? paneDisplayTitle("", pane, "Terminal", agent),
         context: displayRecordLabel(selectedRecordsFor(paneId).workspace, "Workspace"),
-        kind: wbs ? "wbs" : paneAgentKind(pane, agent),
+        kind: named ? view : paneAgentKind(pane, agent),
         status,
         statusIcon: agentStatusIcon(status),
         statusText: agentStatusLabel(status),

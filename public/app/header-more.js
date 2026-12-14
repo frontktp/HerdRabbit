@@ -12,6 +12,7 @@ const ICONS = Object.freeze({
   close: ["M6 6l12 12M18 6 6 18"],
   chat: ["M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8l-4 3.5V17H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z"],
   wbs: ["M4 6h9M7 12h10M10 18h10"],
+  htop: ["M5 19v-8M10 19V5M15 19v-6M20 19V8"],
   terminal: ["M3 4h18v16H3z", "m7 9 3 3-3 3M13 15h4"],
   find: ["M10 4a6 6 0 1 0 0 12a6 6 0 1 0 0-12Z", "m14.5 14.5 5.5 5.5"],
 });
@@ -29,9 +30,10 @@ export function headerMoreActions({ gridBack, viewBack, viewApply, viewClose, le
   if (shown(viewClose)) add("view-close", "Close split view", ICONS.close, viewClose);
   // Only the lens that is not showing: the screen already shows the other.
   if (shown(lensSwitch)) {
-    // a pane running wbs: the same button shows its WBS
-    const wbs = lensChat?.dataset?.view === "wbs";
-    if (lensChat?.getAttribute("aria-pressed") !== "true" && enabled(lensChat)) add("lens-chat", wbs ? "Show WBS" : "Show chat", wbs ? ICONS.wbs : ICONS.chat, lensChat);
+    // a pane running wbs or htop: the same button shows its WBS or htop
+    const view = lensChat?.dataset?.view;
+    const [label, icon] = view === "wbs" ? ["Show WBS", ICONS.wbs] : view === "htop" ? ["Show htop", ICONS.htop] : ["Show chat", ICONS.chat];
+    if (lensChat?.getAttribute("aria-pressed") !== "true" && enabled(lensChat)) add("lens-chat", label, icon, lensChat);
     if (lensTerminal?.getAttribute("aria-pressed") !== "true" && enabled(lensTerminal)) add("lens-terminal", "Show terminal", ICONS.terminal, lensTerminal);
   }
   if (enabled(findButton)) add("find", findButton.getAttribute("aria-label") || "Find", ICONS.find, findButton);

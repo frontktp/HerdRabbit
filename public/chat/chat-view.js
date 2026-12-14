@@ -51,7 +51,9 @@ const FOLLOW_BOTTOM_PX = 48;
 // Panes whose chat is kept while another is shown.
 const KEPT_CHATS = 4;
 // What the Chat button is called for each kind of view it shows.
-const LENS_NAMES = Object.freeze({ chat: "Chat", wbs: "WBS" });
+const LENS_NAMES = Object.freeze({ chat: "Chat", wbs: "WBS", htop: "htop" });
+// What its title says it shows.
+const LENS_TITLES = Object.freeze({ chat: "Show the conversation", wbs: "Show the WBS", htop: "Show htop" });
 // Answers kept per pane for If-None-Match.
 const KEPT_ANSWERS = 16;
 // While the chat is shown, a read now and then in case a change was missed.
@@ -1034,9 +1036,10 @@ export function chatsToDrop(order, { keep, kept }) {
 // each change (null without a split).
 // `views` are what a pane that is no agent's shows in this lens instead of a
 // conversation, by the name the page gives it: { wbs: ({ paneId, document,
-// onAvailability }) => view } (public/wbs/wbs-view.js). A view has a chat's
-// face (root, show, hide, refresh, destroy, visible) and `kind`, its name;
-// the Chat button then says that name ("WBS").
+// onAvailability, onViewInTerminal }) => view } (public/wbs/wbs-view.js,
+// public/htop/htop-view.js). A view has a chat's face (root, show, hide,
+// refresh, destroy, visible) and `kind`, its name; the Chat button then says
+// that name ("WBS", "htop").
 export function createChatLens({ document = globalThis.document, stage, host, chatButton, terminalButton, group,
   storage, layout, connection, fetchJson, isLinkablePath = () => false, onOpenPath = () => {}, onCopy = () => {},
   onLensChange = () => {}, onChatDrawn = () => {}, onCellsChange = () => {}, onCells = () => {}, images = null, views = {} }) {
@@ -1057,19 +1060,19 @@ export function createChatLens({ document = globalThis.document, stage, host, ch
   let cells = null;
   const gridPanes = new Set();
   // The lens and pane last told to onLensChange.
-  // `kind`: what the lens shows ("chat", "wbs"), null over the terminal.
+  // `kind`: what the lens shows ("chat", "wbs", "htop"), null over the terminal.
   let reported = { lens: "terminal", paneId: null, kind: null };
   // Lenses chosen on this page, ahead of storage (which may refuse to keep them).
   const chosen = new Map();
   const shortcut = /Mac|iPhone|iPad/u.test(globalThis.navigator?.platform ?? "") ? "Cmd+J" : "Ctrl+J";
 
   // What the pane shows in this lens: "chat" (its conversation) or the name
-  // of one of `views` ("wbs").
+  // of one of `views` ("wbs", "htop").
   const kindOf = (id) => (Object.hasOwn(views, agentOf(id) ?? "") ? agentOf(id) : "chat");
 
   function chatFor(id) {
     let chat = chats.get(id);
-    // the pane's program changed (wbs ended, an agent started): what it
+    // the pane's program changed (wbs or htop ended, an agent started): what it
     // showed goes, and the new one is read afresh
     if (chat && (chat.kind ?? "chat") !== kindOf(id)) {
       chat.hide();
@@ -1093,9 +1096,10 @@ export function createChatLens({ document = globalThis.document, stage, host, ch
       else apply();
     };
     const kind = kindOf(id);
-    chat = kind !== "chat" ? views[kind]({ paneId: id, document, onAvailability }) : createPaneChat({
+    const onViewInTerminal = () => setLensFor(id, "terminal");
+    chat = kind !== "chat" ? views[kind]({ paneId: id, document, onAvailability, onViewInTerminal }) : createPaneChat({
       paneId: id, document, fetchJson, isLinkablePath, onOpenPath, onCopy, images,
-      onViewInTerminal: () => setLensFor(id, "terminal"),
+      onViewInTerminal,
       onDrawn: (drawn) => onChatDrawn(chat, drawn),
       onAvailability,
     });
@@ -1122,7 +1126,7 @@ export function createChatLens({ document = globalThis.document, stage, host, ch
   // What the Chat button of pane `id` says.
   function chatTitle(id, available) {
     if (!available) return chatUnavailableText(unavailableReason(id));
-    return kindOf(id) === "wbs" ? `Show the WBS (${shortcut})` : `Show the conversation (${shortcut})`;
+    return `${LENS_TITLES[kindOf(id)] ?? LENS_TITLES.chat} (${shortcut})`;
   }
 
   function unavailableReason(id) {
@@ -1206,7 +1210,7 @@ export function createChatLens({ document = globalThis.document, stage, host, ch
     terminalButton.setAttribute("aria-pressed", String(lens === "terminal"));
     chatButton.setAttribute("aria-disabled", String(!available));
     chatButton.title = chatTitle(paneId, available);
-    // a WBS pane's button says WBS, in words and icon
+    // a WBS or htop pane's button says so, in words and icon
     const kind = paneId === null ? "chat" : kindOf(paneId);
     if (chatButton.dataset.view !== kind) {
       chatButton.dataset.view = kind;
