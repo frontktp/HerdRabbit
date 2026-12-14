@@ -220,6 +220,35 @@ export function ganttRange(tasks, now) {
   return { start, end };
 }
 
+// The widths the gantt zooms through (as plan-status's TUI steps its scale).
+export const GANTT_WIDTHS = Object.freeze([30, 60, 180, 360, 720, 1440, 4320, 10080].map((minutes) => minutes * MINUTE));
+// How far one move goes: this share of the width shown.
+const MOVE_SHARE = 0.25;
+
+// The time shown: the automatic range (ganttRange) unless the user zoomed
+// (`width`: one of GANTT_WIDTHS) or moved (`shift`: moves, minus earlier).
+// A zoomed range ends where the automatic one does, so now stays in sight
+// until it is moved.
+export function viewRange(auto, { width = null, shift = 0 } = {}) {
+  const span = Number.isFinite(width) && width > 0 ? width : auto.end - auto.start;
+  const end = auto.end + (Number.isFinite(shift) ? shift : 0) * span * MOVE_SHARE;
+  return { start: end - span, end };
+}
+
+// The next width zooming in (smaller) or out (larger) from the one shown;
+// null when there is none further.
+export function nextWidth(shown, direction) {
+  if (direction === "in") return [...GANTT_WIDTHS].reverse().find((width) => width < shown - MINUTE) ?? null;
+  return GANTT_WIDTHS.find((width) => width > shown + MINUTE) ?? null;
+}
+
+// "30m", "6h", "3d", "1w": the width shown.
+export function widthLabel(span) {
+  const minutes = Math.round(span / MINUTE);
+  if (minutes >= 10080 && minutes % 10080 === 0) return `${minutes / 10080}w`;
+  return formatMinutes(minutes);
+}
+
 // Where a span sits on the gantt, as fractions of its width (0..1), clipped to
 // the range; null when it is wholly outside.
 export function placeSpan(range, start, end) {

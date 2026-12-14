@@ -441,3 +441,50 @@ test("a failed poll keeps what was shown and says so", async () => {
   assert.equal(all(view.root, "wbs-gantt").length, 1);
   assert.equal(all(view.root, "wbs-status")[0].textContent, "Couldn't update the WBS. Trying again shortly.");
 });
+
+test("a wide gantt zooms, moves and goes back to its automatic time, by buttons and keys", async () => {
+  const { view } = viewFor();
+  view.show();
+  await settle();
+  const root = view.root;
+  const zoom = all(root, "wbs-zoom")[0];
+  assert.equal(zoom.hidden, false);
+  const button = (which) => all(root, "wbs-zoom-button").find((node) => node.dataset.mode === which);
+  const width = () => all(root, "wbs-zoom-width")[0].textContent;
+  const axis = () => texts(root, "wbs-tick").join(" ");
+  const auto = [width(), axis()];
+  assert.equal(button("auto").getAttribute("aria-pressed"), "true");
+  press(root, button("in"));
+  assert.equal(width(), "6h", "the fixture's automatic range is a little over 6h; one step in is 6h");
+  assert.equal(button("auto").getAttribute("aria-pressed"), "false");
+  const zoomed = axis();
+  assert.notEqual(zoomed, auto[1]);
+  press(root, button("earlier"));
+  assert.notEqual(axis(), zoomed, "moved earlier");
+  assert.equal(width(), "6h");
+  press(root, button("auto"));
+  assert.deepEqual([width(), axis()], auto);
+  // the TUI's keys, on the gantt
+  const key = (name) => {
+    const event = new Event("keydown");
+    Object.defineProperty(event, "target", { value: all(root, "wbs-gantt")[0] });
+    Object.defineProperty(event, "key", { value: name });
+    root.dispatchEvent(event);
+  };
+  key("-");
+  assert.equal(width(), "12h");
+  key("ArrowLeft");
+  assert.notEqual(axis(), auto[1]);
+  key("0");
+  assert.deepEqual([width(), axis()], auto);
+  // only over the gantt
+  press(root, all(root, "settings-choice").find((node) => node.dataset.mode === "table"));
+  assert.equal(all(root, "wbs-zoom")[0].hidden, true);
+});
+
+test("a phone has no gantt time controls", async () => {
+  const { view } = viewFor({ compact: true });
+  view.show();
+  await settle();
+  assert.equal(all(view.root, "wbs-zoom")[0].hidden, true);
+});

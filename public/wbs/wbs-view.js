@@ -12,7 +12,7 @@
 import {
   blockerText, clockText, currentStep, formatMinutes, ganttRange, isActiveTask, lifecycleLabel, placeSpan,
   stepMinutes, stepSegments, stepStateLabel, stepSymbol, stepTone, storyGroups, taskAttention, taskLink,
-  taskProgress, taskSpan, taskSteps, taskTitle, taskTone, timeTicks,
+  taskProgress, taskSpan, taskSteps, taskTitle, taskTone, timeTicks, viewRange, widthLabel, nextWidth,
 } from "./wbs-model.js?v=1.4.71";
 
 // How often the view on screen asks again.
@@ -111,8 +111,9 @@ function placed(node, place) {
 
 // --- the gantt ---------------------------------------------------------------
 // Story, Task and Step rows; Steps only under the Tasks open (`open`: keys).
-export function renderGantt(document, tasks, { now, open = new Set(), selected = null } = {}) {
-  const range = ganttRange(tasks, now);
+// `zoom`: the user's width and moves (viewRange); none, the automatic range.
+export function renderGantt(document, tasks, { now, open = new Set(), selected = null, zoom = null } = {}) {
+  const range = viewRange(ganttRange(tasks, now), zoom ?? {});
   const gantt = el(document, "div", { className: "wbs-gantt" });
   const ticks = timeTicks(range);
   const head = el(document, "div", { className: "wbs-gantt-row is-axis" });
@@ -470,8 +471,20 @@ export function createWbsView({ paneId, document = globalThis.document, fetchJso
     modeButtons.set(mode, button);
     modes.append(button);
   }
+  // The gantt's time, as the TUI's + - ← → 0: zoom, move earlier or later, back to automatic.
+  const zoomBox = el(document, "div", { className: "settings-choices wbs-zoom", attrs: { role: "group", "aria-label": "Gantt time" } });
+  const zoomButton = (which, text, label) => el(document, "button", {
+    className: "settings-choice wbs-zoom-button", text, attrs: { type: "button", "data-action": "time", "data-mode": which, "aria-label": label, title: label },
+  });
+  const zoomOut = zoomButton("out", "−", "Zoom out");
+  const zoomText = el(document, "span", { className: "wbs-zoom-width", attrs: { "aria-live": "polite" } });
+  const zoomIn = zoomButton("in", "+", "Zoom in");
+  const earlier = zoomButton("earlier", "‹", "Earlier");
+  const later = zoomButton("later", "›", "Later");
+  const fit = zoomButton("auto", "Auto", "Automatic range");
+  zoomBox.append(zoomOut, zoomText, zoomIn, earlier, later, fit);
   const status = el(document, "p", { className: "wbs-status", attrs: { role: "status" } });
-  toolbar.append(heading, modes, status);
+  toolbar.append(heading, modes, zoomBox, status);
   const body = el(document, "div", { className: "wbs-body", attrs: { tabindex: "-1" } });
   const detail = el(document, "aside", { className: "wbs-side", attrs: { "aria-label": "Step" } });
   detail.hidden = true;
@@ -494,6 +507,8 @@ export function createWbsView({ paneId, document = globalThis.document, fetchJso
   let side = [];
   // a phone's Steps screen with the Task's plan opened over its Steps
   let stepsPlan = false;
+  // The gantt's zoom: { width, shift } once the user zoomed or moved, else null (automatic).
+  let zoom = null;
   // The open Tasks of the gantt and the table: the user's choice, else open while in progress.
   const toggled = new Map();
 
@@ -562,6 +577,15 @@ export function createWbsView({ paneId, document = globalThis.document, fetchJso
     root.setAttribute("data-layout", phone ? "compact" : "wide");
     modes.hidden = phone;
     for (const [name, button] of modeButtons) button.setAttribute("aria-pressed", String(name === mode));
+    zoomBox.hidden = phone || mode !== "gantt" || !tasks?.length;
+    if (!zoomBox.hidden) {
+      const shown = viewRange(ganttRange(tasks, now()), zoom ?? {});
+      const span = shown.end - shown.start;
+      zoomText.textContent = widthLabel(span);
+      zoomIn.disabled = nextWidth(span, "in") === null;
+      zoomOut.disabled = nextWidth(span, "out") === null;
+      fit.setAttribute("aria-pressed", String(zoom === null));
+    }
     status.textContent = error ? error : tasks ? `Updated ${clockText(new Date(drawnAt).toISOString(), drawnAt)}` : "Loading WBS…";
     status.setAttribute("data-error", String(Boolean(error)));
     if (tasks === null) return;
@@ -582,7 +606,7 @@ export function createWbsView({ paneId, document = globalThis.document, fetchJso
       const top = side.at(-1);
       const selected = top?.kind === "step" ? top : null;
       content = mode === "table" ? renderTable(document, tasks, { open: openKeys(), selected })
-        : renderGantt(document, tasks, { now: time, open: openKeys(), selected });
+        : renderGantt(document, tasks, { now: time, open: openKeys(), selected, zoom });
       if (shown.length) {
         panel = renderEntry(shown.at(-1), backText(shown), true, time);
         detail.setAttribute("aria-label", SIDE_LABEL[top.kind]);
@@ -622,11 +646,53 @@ export function createWbsView({ paneId, document = globalThis.document, fetchJso
     }
   }
 
+  // Zoom in or out, move earlier or later, or back to the automatic range.
+  function moveTime(which) {
+    if (!tasks?.length || mode !== "gantt" || compact()) return false;
+    const auto = ganttRange(tasks, now());
+    const shown = viewRange(auto, zoom ?? {});
+    const span = shown.end - shown.start;
+    if (which === "auto") zoom = null;
+    else if (which === "in" || which === "out") {
+      const width = nextWidth(span, which);
+      if (width === null) return false;
+      zoom = { width, shift: zoom?.shift ?? 0 };
+    } else if (which === "earlier" || which === "later") {
+      zoom = { width: zoom?.width ?? null, shift: (zoom?.shift ?? 0) + (which === "earlier" ? -1 : 1) };
+    } else return false;
+    draw();
+    return true;
+  }
+
+  const TIME_KEYS = { "+": "in", "=": "in", "-": "out", "_": "out", ArrowLeft: "earlier", ArrowRight: "later", "0": "auto" };
+  root.addEventListener("keydown", (event) => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const which = TIME_KEYS[event.key];
+    if (!which || !body.contains?.(event.target)) return;
+    // the arrows keep their own work in the side panel and on the table
+    if (moveTime(which)) event.preventDefault?.();
+  });
+
+  // A swipe across the gantt moves its time (a touch screen wide enough for the gantt).
+  let swipe = null;
+  body.addEventListener("pointerdown", (event) => {
+    swipe = event.pointerType === "touch" && event.target?.closest?.(".wbs-gantt") ? { x: event.clientX, y: event.clientY } : null;
+  });
+  body.addEventListener("pointerup", (event) => {
+    if (!swipe) return;
+    const dx = event.clientX - swipe.x;
+    const dy = event.clientY - swipe.y;
+    swipe = null;
+    if (Math.abs(dx) >= 48 && Math.abs(dx) > 2 * Math.abs(dy)) moveTime(dx > 0 ? "earlier" : "later");
+  });
+  body.addEventListener("pointercancel", () => { swipe = null; });
+
   root.addEventListener("click", (event) => {
     const target = event.target?.closest?.("[data-action]");
     if (!target || !root.contains?.(target)) return;
     const { action, key, step, mode: which, story } = target.dataset;
     if (action === "mode" && (which === "gantt" || which === "table")) { mode = which; draw(); }
+    else if (action === "time") moveTime(which);
     else if (action === "toggle") { toggled.set(key, !openKeys().has(key)); draw(); }
     else if (action === "steps-plan") { stepsPlan = !stepsPlan; draw(); }
     else if (action === "story") open({ kind: "story", story: story ?? "" }, target);

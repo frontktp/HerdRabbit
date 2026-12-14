@@ -126,6 +126,20 @@ try {
       const widths = await pane.locator(".wbs-bar.is-run").evaluateAll((bars) => bars.map((bar) => bar.getBoundingClientRect().width));
       assert.ok(widths.length >= 1 && Math.max(...widths) > 20, `run bars: ${widths}`);
       await shot(page, "desktop-gantt");
+      // the gantt's time: zoom in, move earlier, a key, back to automatic
+      const width = pane.locator(".wbs-zoom-width");
+      const ticks = () => pane.locator(".wbs-tick").allInnerTexts();
+      const autoWidth = await width.innerText();
+      const autoTicks = await ticks();
+      await pane.locator('.wbs-zoom-button[data-mode="in"]').click();
+      assert.notEqual(await width.innerText(), autoWidth, "zoomed in");
+      await pane.locator('.wbs-zoom-button[data-mode="earlier"]').click();
+      assert.notDeepEqual(await ticks(), autoTicks, "moved earlier");
+      await shot(page, "desktop-gantt-zoomed");
+      await pane.locator(".wbs-gantt-row.is-task .wbs-plan-open").first().focus();
+      await page.keyboard.press("0");
+      assert.equal(await width.innerText(), autoWidth, "0 goes back to the automatic range");
+      assert.deepEqual(await ticks(), autoTicks);
       await pane.locator(`.wbs-step-open[data-key="demo-repo/task-6"][data-step="${decide.id}"]`).click();
       await pane.locator(".wbs-side .wbs-step-title").waitFor({ state: "visible" });
       assert.match(await pane.locator(".wbs-side").innerText(), /Keep the old error codes/u);

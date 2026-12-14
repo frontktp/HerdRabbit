@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import {
   blockerText, clockText, currentStep, flagLabel, flagTone, formatMinutes, ganttRange, isActiveTask, lifecycleLabel,
   placeSpan, stepMinutes, stepSegments, stepStateLabel, stepSymbol, stepTone, storyGroups, taskAttention, taskLink,
-  taskProgress, taskSpan, taskTitle, taskTone, timeTicks,
+  taskProgress, taskSpan, taskTitle, taskTone, timeTicks, viewRange, nextWidth, widthLabel, GANTT_WIDTHS,
 } from "../public/wbs/wbs-model.js";
 
 const LIST = JSON.parse(await readFile(new URL("./fixtures/wbs-list.json", import.meta.url), "utf8"));
@@ -138,4 +138,18 @@ test("tasks group by story in list order, the storyless apart", () => {
   assert.deepEqual(groups.map((group) => [group.story, group.tasks.length]), [
     [null, 2], ["Story A: 데이터 API 전환", 7], ["Story B: 수집 성능 측정", 1],
   ]);
+});
+
+test("the gantt's time zooms through set widths and moves by a quarter of what shows", () => {
+  const auto = { start: NOW - 300 * MINUTE, end: NOW + 10 * MINUTE };
+  assert.deepEqual(viewRange(auto), auto, "untouched: the automatic range");
+  assert.deepEqual(viewRange(auto, { width: 60 * MINUTE }), { start: auto.end - 60 * MINUTE, end: auto.end }, "zoomed: ends where the automatic one does");
+  assert.deepEqual(viewRange(auto, { width: 60 * MINUTE, shift: -2 }), { start: auto.end - 90 * MINUTE, end: auto.end - 30 * MINUTE });
+  assert.deepEqual(viewRange(auto, { shift: 1 }), { start: auto.start + 77.5 * MINUTE, end: auto.end + 77.5 * MINUTE }, "moved without a zoom keeps the width");
+  assert.equal(nextWidth(310 * MINUTE, "in"), 180 * MINUTE);
+  assert.equal(nextWidth(310 * MINUTE, "out"), 360 * MINUTE);
+  assert.equal(nextWidth(360 * MINUTE, "out"), 720 * MINUTE, "a width shown already is passed");
+  assert.equal(nextWidth(GANTT_WIDTHS[0], "in"), null);
+  assert.equal(nextWidth(GANTT_WIDTHS.at(-1), "out"), null);
+  assert.deepEqual([30, 60, 360, 1440, 4320, 10080].map((minutes) => widthLabel(minutes * MINUTE)), ["30m", "1h", "6h", "1d", "3d", "1w"]);
 });

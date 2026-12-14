@@ -61,6 +61,35 @@ body[data-lens-view="wbs"] .input-composer {
   font-weight: 700;
 }
 
+/* The gantt's time: zoom, move, automatic (a wide screen's gantt only). */
+.wbs-zoom {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.wbs-zoom[hidden] {
+  display: none;
+}
+
+.wbs-zoom-button {
+  min-width: 2.2em;
+  justify-content: center;
+}
+
+.wbs-zoom-button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.wbs-zoom-width {
+  min-width: 3.2em;
+  text-align: center;
+  color: var(--muted);
+  font-size: var(--font-sm);
+  font-variant-numeric: tabular-nums;
+}
+
 .wbs-status {
   margin: 0 0 0 auto;
   color: var(--muted);
