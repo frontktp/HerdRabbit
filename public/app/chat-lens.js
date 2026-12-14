@@ -1,18 +1,18 @@
-import { createTerminalFind, isFindShortcut } from "../terminal-find.js?v=1.4.71";
-import { createChatLens } from "../chat/chat-view.js?v=1.4.71";
-import { createChatImages } from "../chat/chat-images.js?v=1.4.71";
-import { createImageViewer } from "../chat/image-viewer.js?v=1.4.71";
-import { createChatFind } from "../chat/chat-find.js?v=1.4.71";
-import { createWbsView } from "../wbs/wbs-view.js?v=1.4.71";
-import { composerPlaceholder, createPromptDock, sharedPromptWatch } from "../chat/prompt-card.js?v=1.4.71";
-import { paneServerId } from "../ui-model.js?v=1.4.71";
-import { chatPressTakesComposer } from "../lens-preference.js?v=1.4.71";
+import { createTerminalFind, isFindShortcut } from "../terminal-find.js?v=1.4.72";
+import { createChatLens } from "../chat/chat-view.js?v=1.4.72";
+import { createChatImages } from "../chat/chat-images.js?v=1.4.72";
+import { createImageViewer } from "../chat/image-viewer.js?v=1.4.72";
+import { createChatFind } from "../chat/chat-find.js?v=1.4.72";
+import { createWbsView } from "../wbs/wbs-view.js?v=1.4.72";
+import { composerPlaceholder, createPromptDock, sharedPromptWatch } from "../chat/prompt-card.js?v=1.4.72";
+import { paneServerId } from "../ui-model.js?v=1.4.72";
+import { chatPressTakesComposer } from "../lens-preference.js?v=1.4.72";
 import {
   chatScale,
   pinchedChatFontSize,
   readChatFontSize,
   writeChatFontSize,
-} from "../chat-font-preference.js?v=1.4.71";
+} from "../chat-font-preference.js?v=1.4.72";
 
 // The Chat lens, the prompt dock, find in the terminal and in the conversation,
 // and the chat's text size. `deps` hands in what lives in app.js; its functions
