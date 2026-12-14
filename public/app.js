@@ -670,9 +670,12 @@ function setConnection(kind, text) {
   heading.setAttribute("aria-label", heading.title);
 }
 
-function setFeedback(text, isError = false) {
+// `shown`: progress (not an error) that is put on screen, not only announced.
+function setFeedback(text, isError = false, { shown = false } = {}) {
   elements.actionFeedback.textContent = text;
   elements.actionFeedback.dataset.error = String(isError);
+  if (shown) elements.actionFeedback.dataset.shown = "true";
+  else delete elements.actionFeedback.dataset.shown;
 }
 const {
   closeSettings, syncSettings, updatePanel, renderNotificationItem, syncPushSubscription,
@@ -841,6 +844,7 @@ const { showAiAccounts, resumeAiLogins } = createAiAccounts({
 const {
   renameIsOpen,
   renderNavigation,
+  flushNavigation,
   followMovedPaneState,
   moveSidebarItem,
 } = createNavigation({
@@ -862,6 +866,8 @@ const {
   adoptMutationSnapshot: (...args) => adoptMutationSnapshot(...args),
   saveComposerDraft: (...args) => saveComposerDraft(...args),
   renameViewSplits: (...args) => renameViewSplits(...args),
+  // The rows' view split marks follow these (sidebar-rows.js, pane-views.js viewSplitMark).
+  navigationExtra: () => [viewSplit.id ?? null, viewSplit.tree ?? null, viewSplit.shown === true, viewSplits.list, desktopMedia.matches],
   showServerDetails: (...args) => showServerDetails(...args),
   showAiAccounts: (...args) => showAiAccounts(...args),
   openConnectPc: (...args) => openConnectPc(...args),
@@ -881,6 +887,8 @@ const {
   splitSessionButton: (...args) => splitSessionButton(...args),
   evenOutLayout: (...args) => evenOutLayout(...args),
   separateSplitSession: (...args) => separateSplitSession(...args),
+  // The phone sidebar shut is not drawn: it is drawn as it opens.
+  sidebarShown: () => desktopMedia.matches || state.mobileSidebarOpen,
   get navigationRedrawHeld() { return navigationRedrawHeld; },
   set navigationRedrawHeld(value) { navigationRedrawHeld = value; },
   get draftPaneId() { return draftPaneId; },
@@ -1311,11 +1319,15 @@ elements.navigator.addEventListener("transitionend", (event) => {
 function openMobileSidebar() {
   if (desktopMedia.matches || state.mobileSidebarOpen) return;
   state.mobileSidebarOpen = true;
+  // Drawn before it slides in: redraws were put off while it was shut.
+  flushNavigation();
   syncSidebar();
   elements.sidebarToggle.focus();
 }
 
 elements.mobileSidebarOpen.addEventListener("click", openMobileSidebar);
+// A press starts the drawing a moment before the click opens it.
+elements.mobileSidebarOpen.addEventListener("pointerdown", () => flushNavigation());
 
 elements.sidebarClose.addEventListener("click", () => {
   closeMobileSidebar({ restoreFocus: true });
@@ -1361,6 +1373,8 @@ elements.terminalPanel.addEventListener("wheel", (event) => {
 
 function activatePaneShortcut(event) {
   if (!state.authenticated || document.querySelector("dialog[open]")) return false;
+  // The rows are where the shortcut reads the panes from, shut phone sidebar or not.
+  flushNavigation();
   const paneButtons = Array.from(
     elements.workspaceList.querySelectorAll(".pane-button[data-pane-id]"),
   );
@@ -1479,6 +1493,8 @@ document.addEventListener("click", (event) => {
 
 desktopMedia.addEventListener("change", () => {
   state.mobileSidebarOpen = false;
+  // A wide screen always shows the sidebar: one put off while shut is drawn now.
+  flushNavigation();
   syncSidebar();
   // The grid is for wide screens; a phone shows one pane and its tabs. Drawn
   // here too: refreshTerminal does nothing while the page is hidden.

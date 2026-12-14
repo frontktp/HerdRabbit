@@ -13,7 +13,7 @@ import { PaneAttachments } from "../src/pane-attachments.mjs";
 import { claudeProjectDir } from "../src/conversation/claude.mjs";
 import { ConversationService } from "../src/conversation/service.mjs";
 import { localTranscriptStore } from "../src/conversation/stores.mjs";
-import { showLens, waitForLensSwitch } from "./header-controls.mjs";
+import { showLens, waitForLensSwitch, terminalShows as terminalShowsIn } from "./header-controls.mjs";
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright");
 
 const SESSION = "0d3f6c1e-8a3b-4c55-9d2e-6f7a8b9c0d1e";
@@ -122,7 +122,13 @@ try {
       }
     });
     const typesSince = (count, types) => frames.slice(count).filter((frame) => types.includes(frame.type)).map((frame) => frame.type);
-    const shows = (text) => page.waitForFunction((wanted) => document.querySelector("#terminal-xterm .xterm-rows")?.textContent.replace(/ /gu, " ").includes(wanted), text);
+    // What the terminal shows. A terminal hidden under the chat draws no rows
+    // (xterm pauses while it is off screen), so there it is the output its
+    // socket brought.
+    const received = [];
+    page.on("websocket", (socket) => socket.on("framereceived", ({ payload }) => received.push(String(payload))));
+    const terminalShows = (text, timeout) => terminalShowsIn(page, received, text, timeout);
+    const shows = (text) => terminalShows(text);
     const lens = () => page.locator(".terminal-stage").getAttribute("data-lens");
     const expectScrollBottoms = async (wanted, message) => {
       const deadline = Date.now() + 3000;

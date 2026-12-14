@@ -54,10 +54,56 @@ export function decidePaneSwipe({ dx = 0, dy = 0, vx = 0, width = 0 } = {}) {
   return dx < 0 ? "left" : "right";
 }
 
+// What each host's tabs were drawn with: the strip, and the panes, marks and
+// chosen pane it was built for.
+const drawnStrips = new WeakMap();
+
+// Whether a strip built for `before` can take `after` in place: the same
+// panes in the same order, with the same marks and names, and the same one
+// chosen. Only statuses may differ (a name changes the strip's widths).
+export function paneTabsFit(before, after) {
+  if (!before || before.selectedPaneId !== after.selectedPaneId || before.panes.length !== after.panes.length) return false;
+  return before.panes.every((pane, index) => pane.paneId === after.panes[index].paneId && pane.kind === after.panes[index].kind &&
+    pane.label === after.panes[index].label);
+}
+
+function paintPaneTab(button, pane) {
+  const ariaLabel = `${pane.label}, ${pane.statusText}`;
+  if (button.getAttribute("aria-label") !== ariaLabel) button.setAttribute("aria-label", ariaLabel);
+  if (button.dataset.status !== pane.status) button.dataset.status = pane.status;
+  const dot = button.querySelector(".pane-tab-dot");
+  if (!DOT_STATUSES.has(pane.status)) {
+    dot?.remove();
+    return;
+  }
+  const className = `ui-tab-dot pane-tab-dot state-${pane.status}`;
+  if (!dot) {
+    const made = createElement("span", { className });
+    made.title = pane.statusText;
+    button.append(made);
+  } else {
+    if (dot.className !== className) dot.className = className;
+    if (dot.title !== pane.statusText) dot.title = pane.statusText;
+  }
+}
+
 // Draws the tabs into `host`. `panes` are splitTabPanes' records
 // ({ paneId, label, kind, status, statusText }); `agentMark(kind)` draws a mark.
+// Tabs for the same panes and the same chosen one are updated in place: no
+// new strip, and no scroll to the chosen tab (a forced layout) while it stays.
 export function renderPaneTabs(host, { layout, panes, selectedPaneId, onPick, agentMark }) {
   const ordered = paneTabOrder(layout, panes);
+  const drawn = drawnStrips.get(host);
+  const next = { panes: ordered.map((pane) => ({ paneId: pane.paneId, kind: pane.kind, label: pane.label })), selectedPaneId };
+  if (drawn && host.firstChild === drawn.strip.element && paneTabsFit(drawn, next)) {
+    for (const pane of ordered) {
+      const button = drawn.strip.buttons.get(pane.paneId);
+      if (button) paintPaneTab(button, pane);
+    }
+    drawn.onPick = onPick;
+    return ordered.map((pane) => pane.paneId);
+  }
+  const record = { ...next, strip: null, onPick };
   const strip = createTabStrip({
     label: "Panes of this tab",
     tabs: ordered.map((pane) => ({
@@ -68,16 +114,16 @@ export function renderPaneTabs(host, { layout, panes, selectedPaneId, onPick, ag
       data: { paneId: pane.paneId, status: pane.status },
     })),
     selected: selectedPaneId,
-    onSelect: (paneId) => onPick(paneId),
+    onSelect: (paneId) => record.onPick(paneId),
   });
+  record.strip = strip;
   strip.element.classList.add("pane-tabs");
   for (const pane of ordered) {
-    if (!DOT_STATUSES.has(pane.status)) continue;
-    const dot = createElement("span", { className: `ui-tab-dot pane-tab-dot state-${pane.status}` });
-    dot.title = pane.statusText;
-    strip.buttons.get(pane.paneId)?.append(dot);
+    const button = strip.buttons.get(pane.paneId);
+    if (button) paintPaneTab(button, pane);
   }
   host.replaceChildren(strip.element);
+  drawnStrips.set(host, record);
   // in the page now: the chosen tab can be scrolled into view
   strip.select(selectedPaneId);
   return ordered.map((pane) => pane.paneId);

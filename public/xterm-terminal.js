@@ -80,6 +80,41 @@ const MIRROR_SCROLLBACK = 1000;
 // `resize` and a media-query listener per terminal alive for good; it is let
 // go here once xterm is.
 // (xterm 5.5 private API; the bundle is pinned.)
+// xterm 5.5 asks the renderer to redraw the selection on every scroll, and
+// its DOM renderer then rebuilds every row even with nothing selected: under
+// streaming output that is the whole screen once per scrolled line. A change
+// from no selection to no selection (none, or the empty one a click leaves)
+// is let go; any other is drawn as before.
+// A renderer set later (xterm makes one in open(); an addon may set another)
+// is wrapped too. Private API, pinned with the bundle: missing, nothing changes.
+export function skipEmptySelectionRedraws(term) {
+  const renderService = term?._core?._renderService;
+  const holder = renderService?._renderer;
+  if (!holder || typeof renderService.setRenderer !== "function") return false;
+  const wrap = (renderer) => {
+    if (!renderer || typeof renderer.handleSelectionChanged !== "function" || renderer.handleSelectionChanged.skipsEmpty) return;
+    const redraw = renderer.handleSelectionChanged;
+    // Unknown until the first call, which is drawn.
+    let had = true;
+    const handleSelectionChanged = function (start, end, columnSelectMode) {
+      // A click leaves a selection that starts and ends on the same cell: nothing is selected.
+      const has = Boolean(start && end) && (start[0] !== end[0] || start[1] !== end[1]);
+      if (!has && !had) return undefined;
+      had = has;
+      return redraw.call(this, start, end, columnSelectMode);
+    };
+    handleSelectionChanged.skipsEmpty = true;
+    renderer.handleSelectionChanged = handleSelectionChanged;
+  };
+  wrap(holder.value);
+  const setRenderer = renderService.setRenderer;
+  renderService.setRenderer = function (renderer) {
+    wrap(renderer);
+    return setRenderer.call(this, renderer);
+  };
+  return true;
+}
+
 export function disposeTerminal(term) {
   const viewport = term?._core?.viewport;
   if (viewport) {
@@ -217,6 +252,9 @@ export function createAttachedTerminal({ host, connection, xterm, fontSize, onFa
       },
     });
     term.open(host);
+    if (!skipEmptySelectionRedraws(term)) {
+      console.warn("xterm's renderer hook is missing: every scroll redraws the whole screen.");
+    }
     const screen = term.element?.querySelector(".xterm-screen");
     if (screen) {
       marks = screen.ownerDocument.createElement("div");
@@ -312,7 +350,13 @@ export function createAttachedTerminal({ host, connection, xterm, fontSize, onFa
     term.onSelectionChange(() => { copyBar.hidden = !term.hasSelection() || Boolean(selecting); });
     host.addEventListener("contextmenu", (event) => { if (selecting || term.hasSelection()) event.preventDefault(); });
     const type = (data) => {
-      if (!paneId || !ready || held) return;
+      // A mirror is read-only to keystrokes, and a held pane says so itself.
+      if (!paneId || held || mirrored) return;
+      // Not attached yet, or again after a reconnect: the typing goes nowhere, and is said to.
+      if (!ready) {
+        setState({ dropped: true });
+        return;
+      }
       onViewMoved();
       // A socket that dropped has not told this pane yet: say the typing was lost.
       if (!connection.ptyInput(paneId, data)) {

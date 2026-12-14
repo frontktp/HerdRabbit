@@ -129,7 +129,7 @@ test("the lens buttons are icons, with their words beside them on wide windows a
 
 test("the composer sends at once whatever the agent is doing: no queue, no send menu", () => {
   const handler = app.match(/^( *)elements\.inputForm\.addEventListener\("submit"[\s\S]*?\n\1\}\);/mu)?.[0] ?? "";
-  assert.match(handler, /await sendText\(text, paneId\)/u);
+  assert.match(handler, /await sendText\(text, paneId, \{ again \}\)/u);
   assert.match(handler, /await sendKeys\(\["enter"\], paneId\)/u);
   assert.doesNotMatch(handler, /agentStatus|selectedAgentStatus|queue/iu, "the agent's state does not change what Send does");
   assert.doesNotMatch(app, /\/pending`|\/pending\/|send-menu|composerQueues|Queue for next turn/u);

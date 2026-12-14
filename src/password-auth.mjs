@@ -246,7 +246,7 @@ function isDeviceId(value) {
   return typeof value === "string" && DEVICE_ID_PATTERN.test(value);
 }
 
-function cookieValue(cookieHeader, name) {
+export function cookieValue(cookieHeader, name) {
   if (typeof cookieHeader !== "string") return null;
   for (const item of cookieHeader.split(";")) {
     const separator = item.indexOf("=");

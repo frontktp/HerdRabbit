@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   agentStatus,
+  navigationKey,
+  sidebarRedraw,
   cellShortcutDirection,
   paneAgentKind,
   agentStatusIcon,
@@ -959,4 +961,58 @@ test("Alt and an arrow alone is the cell shortcut, never with another modifier o
   assert.equal(cellShortcutDirection({ key: "Tab", altKey: true }), null);
   assert.equal(cellShortcutDirection({ key: "toString", altKey: true }), null, "only its own keys");
   assert.equal(cellShortcutDirection(), null);
+});
+
+test("the sidebar key changes with what the sidebar shows and not otherwise", () => {
+  const snapshot = () => ({
+    servers: [{ id: "local", name: "pc" }],
+    workspaces: [{ workspace_id: "w1", label: "One" }],
+    tabs: [{ tab_id: "w1:t1", workspace_id: "w1" }],
+    panes: [{ pane_id: "w1:p1", tab_id: "w1:t1", agent_status: "working" }],
+    agents: [{ pane_id: "w1:p1", agent_status: "working" }],
+  });
+  const state = () => ({
+    selectedPaneId: "w1:p1", acknowledgedCompletions: new Map(), collapsedWorkspaceIds: new Set(),
+    collapsedGroupIds: new Set(), expandedSplitTabIds: new Set(), lastPaneOfTab: new Map(), paneViews: new Map(),
+    connection: { kind: "online", text: "Connected" },
+  });
+  const base = navigationKey({ snapshot: snapshot(), state: state() });
+  // a new read of the same snapshot
+  assert.equal(navigationKey({ snapshot: snapshot(), state: state() }), base);
+  // a field the sidebar does not draw from
+  assert.equal(navigationKey({ snapshot: { ...snapshot(), layouts: { x: 1 } }, state: { ...state(), pollIntervalMs: 9 } }), base);
+  const changed = [
+    ["a status", (s) => { s.panes[0].agent_status = "done"; }, null],
+    ["an agent's status", (s) => { s.agents[0].agent_status = "blocked"; }, null],
+    ["a new pane", (s) => { s.panes.push({ pane_id: "w1:p2", tab_id: "w1:t1" }); }, null],
+    ["a rename", (s) => { s.workspaces[0].label = "Renamed"; }, null],
+    ["a machine going offline", (s) => { s.servers[0].available = false; }, null],
+    ["the selected pane", null, (p) => { p.selectedPaneId = "w1:p2"; }],
+    ["a completion seen", null, (p) => { p.acknowledgedCompletions.set("w1:p1", "id"); }],
+    ["a fold", null, (p) => { p.collapsedGroupIds.add("server:local"); }],
+    ["a rename form", null, (p) => { p.editingTabId = "w1:t1"; }],
+    ["an open menu", null, (p) => { p.openActionMenuId = "server-local"; }],
+    ["the connection", null, (p) => { p.connection = { kind: "error", text: "Offline" }; }],
+  ];
+  for (const [what, changeSnapshot, changeState] of changed) {
+    const s = snapshot();
+    const p = state();
+    changeSnapshot?.(s);
+    changeState?.(p);
+    assert.notEqual(navigationKey({ snapshot: s, state: p }), base, what);
+  }
+});
+
+test("a shut phone sidebar is drawn as it opens, and an unchanged one is kept only when asked", () => {
+  assert.equal(sidebarRedraw({ shown: false, ifChanged: true, key: "a", drawnKey: "b" }), "defer");
+  assert.equal(sidebarRedraw({ shown: false, ifChanged: true, key: "a", drawnKey: "a" }), "defer");
+  // something the user did draws, shut or not
+  assert.equal(sidebarRedraw({ shown: false }), "draw");
+  assert.equal(sidebarRedraw({ shown: false, ifChanged: false, key: "a", drawnKey: "a" }), "draw");
+  assert.equal(sidebarRedraw({ shown: true, ifChanged: true, key: "a", drawnKey: "a" }), "keep");
+  assert.equal(sidebarRedraw({ shown: true, ifChanged: true, key: "a", drawnKey: "b" }), "draw");
+  // every other caller changed something: it draws even when the key is the same
+  assert.equal(sidebarRedraw({ shown: true, ifChanged: false, key: "a", drawnKey: "a" }), "draw");
+  // nothing drawn yet
+  assert.equal(sidebarRedraw({ shown: true, ifChanged: true, key: "a", drawnKey: null }), "draw");
 });

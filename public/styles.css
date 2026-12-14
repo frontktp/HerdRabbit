@@ -2486,6 +2486,15 @@ body[data-lens="chat"] {
   clip-path: inset(50%);
 }
 
+/* Progress that is taking a while is shown where errors are. */
+#action-feedback[data-error="false"][data-shown="true"] {
+  position: static;
+  width: auto;
+  height: auto;
+  overflow: hidden;
+  clip-path: none;
+}
+
 #action-feedback[data-error="true"] {
   color: var(--danger);
 }

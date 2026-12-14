@@ -1,4 +1,4 @@
-import { clearedTabLabel, displayRecordLabel, displayTabLabel, navigationModel, openRenames } from "../ui-model.js?v=1.4.72";
+import { clearedTabLabel, displayRecordLabel, displayTabLabel, navigationKey, navigationModel, openRenames, sidebarRedraw } from "../ui-model.js?v=1.4.72";
 import { writePanePreference } from "../pane-preference.js?v=1.4.72";
 import { writeAcknowledgedCompletions } from "../completion-preference.js?v=1.4.72";
 import { dropScope, followMovedPane } from "../sidebar-drag.js?v=1.4.72";
@@ -175,13 +175,34 @@ export function createNavigation(deps) {
     return open.any;
   }
 
-  function renderNavigation() {
+  // What the sidebar on screen was drawn from (navigationKey), and whether a
+  // redraw was put off while the phone sidebar was shut.
+  let drawnKey = null;
+  let redrawDeferred = false;
+
+  // `ifChanged`: the snapshot read every few seconds asks this way, and an
+  // unchanged tree is left as it is (rebuilding ~2,500 nodes is a long task on
+  // a phone); while the phone sidebar is shut it is put off until it opens
+  // (flushNavigation). Every other caller changed something and draws.
+  function renderNavigation({ ifChanged = false, evenShut = false } = {}) {
     // A row being held or dragged stays where it is; the redraw waits for the drop.
     if (sidebarDrag.isActive()) {
       deps.navigationRedrawHeld = true;
       return;
     }
     deps.navigationRedrawHeld = false;
+    const key = navigationKey({ snapshot: state.snapshot || {}, state, extra: deps.navigationExtra?.() ?? null });
+    // A redraw put off is owed: what is on screen is not what drawnKey says.
+    const decision = sidebarRedraw({
+      shown: evenShut || (deps.sidebarShown?.() ?? true), ifChanged, key, drawnKey: redrawDeferred ? null : drawnKey,
+    });
+    if (decision === "defer") {
+      redrawDeferred = true;
+      return;
+    }
+    if (decision === "keep") return;
+    redrawDeferred = false;
+    drawnKey = key;
     const { servers, herdrSessions, workspaces, tabs, panes } = snapshotRecords();
     // What the tree is made of is decided by navigationModel (ui-model.js); this
     // draws it, with the page's own editing and dragging.
@@ -492,7 +513,14 @@ export function createNavigation(deps) {
     if (failed || unread) void refreshSnapshot();
   }
 
+  // Draws a redraw put off while the phone sidebar was shut: before it shows,
+  // or for a reader of its rows (the pane shortcuts).
+  function flushNavigation() {
+    if (redrawDeferred && !renameIsOpen()) renderNavigation({ evenShut: true });
+  }
+
   return {
+    flushNavigation,
     serverActionMenu,
     linkActionMenu,
     tabRenameForm,

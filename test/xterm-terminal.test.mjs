@@ -8,7 +8,7 @@ globalThis.ResizeObserver = class { observe() {} };
 // Frames never come: the link underlines are not drawn here.
 globalThis.requestAnimationFrame = () => 0;
 globalThis.cancelAnimationFrame = () => {};
-const { createAttachedTerminal, mirrorFrame, disposeTerminal, createScanScheduler } = await import("../public/xterm-terminal.js");
+const { createAttachedTerminal, mirrorFrame, disposeTerminal, createScanScheduler, skipEmptySelectionRedraws } = await import("../public/xterm-terminal.js");
 
 // xterm stand-ins: writes wait until the test lets them finish, as xterm's do.
 class Terminal {
@@ -153,6 +153,7 @@ test("typing waits for the attach, a held pane does not take it, and a lost keys
   const { view, sent, receive, states, term } = setup();
   view.show("a");
   term().type("early");
+  assert.equal(states.at(-1)?.dropped, true, "typing before the attach is ready is said to be lost");
   receive({ type: "input-ready", pane_id: "a" });
   term().type("ls\r");
   receive({ type: "attach-held", pane_id: "a" });
@@ -245,8 +246,11 @@ test("typing while the socket reconnects is reported, and waits for the pane to 
   term().type("lost");
   assert.equal(states.at(-1).dropped, true);
   connection.online = true;
+  const before = states.length;
   term().type("still waiting");
   assert.ok(!sent.some(([kind]) => kind === "input"), "nothing until the pane is ready again");
+  assert.equal(states.at(-1).dropped, true, "and said again");
+  assert.ok(states.length > before);
   reconnect();
   receive({ type: "input-ready", pane_id: "a" });
   term().type("ok");
@@ -673,4 +677,52 @@ test("link scans run at most every interval, the last request is never lost, and
   scheduler.cancel();
   advance(1000);
   assert.equal(scans, 3);
+});
+
+// xterm 5.5's RenderService holds its renderer in a MutableDisposable (`_renderer.value`).
+function renderedTerm() {
+  const calls = [];
+  const renderer = (name) => ({ name, handleSelectionChanged(start, end, column) { calls.push([name, start, end, column]); } });
+  const renderService = {
+    _renderer: { value: renderer("dom") },
+    setRenderer(next) { this._renderer.value = next; },
+  };
+  return { term: { _core: { _renderService: renderService } }, calls, renderer, renderService };
+}
+
+test("an empty selection that stays empty does not redraw the rows; one that starts or ends does", () => {
+  const { term, calls, renderService } = renderedTerm();
+  assert.equal(skipEmptySelectionRedraws(term), true);
+  const changed = (start, end) => renderService._renderer.value.handleSelectionChanged(start, end, false);
+  // the first call is drawn: what was there before is not known
+  changed(undefined, undefined);
+  // a scroll with nothing selected, over and over
+  for (let index = 0; index < 5; index += 1) changed(undefined, undefined);
+  assert.equal(calls.length, 1);
+  changed([0, 1], [4, 1]);
+  changed([0, 2], [4, 2]);
+  // the selection let go is drawn once, so its highlight goes
+  changed(undefined, undefined);
+  changed(undefined, undefined);
+  // half a selection is none, and so is the empty one a click leaves
+  changed([0, 1], undefined);
+  changed([3, 1], [3, 1]);
+  assert.deepEqual(calls.map(([, start, end]) => [start, end]), [
+    [undefined, undefined], [[0, 1], [4, 1]], [[0, 2], [4, 2]], [undefined, undefined],
+  ]);
+});
+
+test("a renderer set later is wrapped too, once, and a terminal without the hook is left alone", () => {
+  const { term, calls, renderer, renderService } = renderedTerm();
+  skipEmptySelectionRedraws(term);
+  skipEmptySelectionRedraws(term);
+  const next = renderer("other");
+  renderService.setRenderer(next);
+  assert.equal(renderService._renderer.value, next);
+  for (let index = 0; index < 3; index += 1) next.handleSelectionChanged(undefined, undefined, false);
+  next.handleSelectionChanged([1, 1], [2, 1], true);
+  assert.deepEqual(calls.map(([name, start]) => [name, start]), [["other", undefined], ["other", [1, 1]]]);
+  assert.equal(skipEmptySelectionRedraws({}), false);
+  assert.equal(skipEmptySelectionRedraws(null), false);
+  assert.equal(skipEmptySelectionRedraws({ _core: { _renderService: { _renderer: {} } } }), false);
 });

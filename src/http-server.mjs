@@ -11,7 +11,7 @@ import {
   ALLOWED_KEYS,
   validation,
 } from "./herdr-client.mjs";
-import { PasswordAttemptsByKey, PasswordAuth } from "./password-auth.mjs";
+import { PasswordAttemptsByKey, PasswordAuth, cookieValue } from "./password-auth.mjs";
 import { browserLabel, passkeyLabel } from "./passkey-auth.mjs";
 import { OutputRevisions } from "./output-revisions.mjs";
 import { attachTerminalWebSocket } from "./terminal-websocket.mjs";
@@ -2139,6 +2139,8 @@ export function createHerdrHttpServer({
   attachTerminalWebSocket({
     server,
     onSessionsEnded: (listener) => auth.onSessionsEnded?.(listener) ?? (() => {}),
+    // The sign-in a socket speaks for: a message sent again counts as one only under it.
+    sessionOf: (request) => cookieValue(request.headers.cookie, "herdr_session") ?? "",
     authorizeUpgrade(request) {
       if (!hasValidHost(request, normalizedAllowedHosts) || !request.headers.origin) throw new Error("Origin required");
       requireSameOrigin(request);
