@@ -60,7 +60,10 @@ server.prependListener("upgrade", (request, socket) => {
 server.listen(0, "127.0.0.1");
 await once(server, "listening");
 const url = `http://127.0.0.1:${server.address().port}`;
-const browser = await chromium.launch({ args: ["--no-sandbox"] });
+// --disable-webgl: the terminal draws with the DOM renderer, whose rows this
+// check reads as text (WebGL draws them on a canvas; check-terminal-webgl.mjs
+// covers that renderer).
+const browser = await chromium.launch({ args: ["--no-sandbox", "--disable-webgl"] });
 try {
   for (const mobile of [false, true]) {
     socketDown = false;
@@ -111,7 +114,7 @@ try {
     // (c) A pane that can only be mirrored says so quietly, without a button.
     await open("w1:p3");
     await shows("mirrored screen");
-    await says(/^Shown read-only: this PC can't attach terminals\.$/u);
+    await says(/^Mirrored: this PC can't attach terminals\. Typing still reaches the pane\.$/u);
     assert.equal(await reconnect.isHidden(), true, "a mirror offers no Reconnect");
     assert.equal(await strip.evaluate((element) => element.classList.contains("is-quiet")), true);
 

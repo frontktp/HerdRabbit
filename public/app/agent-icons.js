@@ -45,6 +45,10 @@ const DRAWN_MARKS = Object.freeze({
   ] },
   other: { strokes: ["M12 3c.7 5 2 6.3 7 7-5 .7-6.3 2-7 7-.7-5-2-6.3-7-7 5-.7 6.3-2 7-7z", "M19 17v4M17 19h4"], width: 1.6 },
   shell: { strokes: ["M5 8l5 4-5 4", "M13 17h6"], width: 1.9 },
+  // a pane running wbs (plan-status's TUI): the WBS lens's gantt bars
+  wbs: { strokes: ["M4 6h9", "M7 12h10", "M10 18h10"], width: 1.9 },
+  // a pane running htop: the htop lens's meter bars
+  htop: { strokes: ["M5 19v-8", "M10 19V5", "M15 19v-6", "M20 19V8"], width: 1.9 },
 });
 
 // Herdr's integration names that are not the kind's own name.

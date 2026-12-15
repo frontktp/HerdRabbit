@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { createHerdrHttpServer } from "../src/http-server.mjs";
 import { PaneAttachments } from "../src/pane-attachments.mjs";
 import { openFind } from "./header-controls.mjs";
+import { probeTerminals, terminalHolds, terminalRenderer } from "./terminal-probe.mjs";
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright");
 
 const snapshot = JSON.parse(await readFile(new URL("../test/fixtures/fake-state.template.json", import.meta.url), "utf8")).snapshot;
@@ -72,6 +73,8 @@ await once(server, "listening");
 const url = `http://127.0.0.1:${server.address().port}`;
 const shots = process.env.SHOTS || null;
 if (shots) await mkdir(shots, { recursive: true });
+// WebGL on (headless Chromium's SwiftShader): the terminal draws on a canvas,
+// and what it shows is read from xterm itself (terminal-probe.mjs).
 const browser = await chromium.launch({ args: ["--no-sandbox"] });
 try {
   for (const mobile of [false, true]) {
@@ -82,8 +85,11 @@ try {
       colorScheme: mobile ? "light" : "dark", viewport: { width: mobile ? 390 : 1280, height: 844 } });
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
+    await probeTerminals(page);
     await page.goto(`${url}/?pane=${encodeURIComponent("w1:p1")}`);
-    await page.waitForFunction(() => document.querySelector("#terminal-xterm .xterm-rows")?.textContent.includes("needle"));
+    await terminalHolds(page, "#terminal-xterm", "needle");
+    // The bar's cover is measured from the canvas the WebGL renderer draws on.
+    assert.equal(await terminalRenderer(page, "#terminal-xterm"), "webgl");
     const bar = page.locator("#terminal-find");
     const count = page.locator("#terminal-find-count");
     const button = page.locator("#terminal-find-open");
@@ -117,7 +123,8 @@ try {
       const screen = mark.closest(".xterm-screen");
       const term = screen.getBoundingClientRect();
       const box = mark.getBoundingClientRect();
-      return { row: Math.round((box.top - term.top) / (screen.offsetHeight / document.querySelectorAll(".xterm-rows > div").length)) };
+      const rows = window.__terminals.filter((item) => item.element === screen.closest(".xterm")).at(-1).rows;
+      return { row: Math.round((box.top - term.top) / (screen.offsetHeight / rows)) };
     });
     assert.equal(current.row, 1, "the current match is the one herdr named: row 101 - (120 - 20) = 1");
 
@@ -172,7 +179,7 @@ try {
     // A mirrored pane has no find: the button says why and opens nothing.
     await page.evaluate(() => { history.replaceState(null, "", "?pane=w2%3Ap1"); });
     await page.reload();
-    await page.waitForFunction(() => document.querySelector("#terminal-xterm .xterm-rows")?.textContent.includes("mirrored screen"));
+    await terminalHolds(page, "#terminal-xterm", "mirrored screen");
     await page.waitForFunction(() => document.querySelector("#terminal-find-open")?.getAttribute("aria-disabled") === "true");
     assert.match(await button.getAttribute("title"), /copy of its screen/u);
     const before = finds.length;

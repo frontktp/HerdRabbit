@@ -263,7 +263,10 @@ const near = (actual, expected, what) => {
   }
 };
 
-const browser = await chromium.launch({ args: ["--no-sandbox"] });
+// --disable-webgl: the terminal draws with the DOM renderer, whose rows this
+// check reads as text (WebGL draws them on a canvas; check-terminal-webgl.mjs
+// covers that renderer).
+const browser = await chromium.launch({ args: ["--no-sandbox", "--disable-webgl"] });
 try {
   // Desktop.
   {

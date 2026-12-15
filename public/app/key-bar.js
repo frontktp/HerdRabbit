@@ -1,9 +1,9 @@
-import { combinedTerminalKey, keyboardTerminalKey } from "../key-combinations.js?v=1.4.70";
-import { inputKeyAction, insertNewlineAtSelection, nextInputHistory, paneKeepsInputHistory, shouldBrowseInputHistory } from "../ui-model.js?v=1.4.70";
-import { chatAgent } from "../lens-preference.js?v=1.4.70";
-import { composerEscapeStops, sendButtonMode as sendButtonModeFor, showsStop, stopFollowUp, stopPresses } from "../chat/chat-activity.js?v=1.4.70";
-import { keyBarItemKey, keyBarItemLabel } from "../key-bar-preference.js?v=1.4.70";
-import { numberedChoice } from "../chat/prompt-card.js?v=1.4.70";
+import { combinedTerminalKey, keyboardTerminalKey } from "../key-combinations.js?v=1.4.75";
+import { inputKeyAction, insertNewlineAtSelection, nextInputHistory, paneKeepsInputHistory, shouldBrowseInputHistory } from "../ui-model.js?v=1.4.75";
+import { chatAgent } from "../lens-preference.js?v=1.4.75";
+import { composerEscapeStops, sendButtonMode as sendButtonModeFor, showsStop, stopFollowUp, stopPresses } from "../chat/chat-activity.js?v=1.4.75";
+import { keyBarItemKey, keyBarItemLabel } from "../key-bar-preference.js?v=1.4.75";
+import { numberedChoice } from "../chat/prompt-card.js?v=1.4.75";
 
 // The composer's sending side and the key bar: the form's submit, the
 // composer's keys (history, Enter, Esc to stop), Send doubling as Stop, the key
@@ -12,6 +12,9 @@ import { numberedChoice } from "../chat/prompt-card.js?v=1.4.70";
 // modifiers' pane and the phone keyboard's state are app.js's own `let`s
 // (other parts of the page assign them), so this reads and assigns them
 // through the getters and setters it is given.
+// "Sending…" is put on screen once a message has been on its way this long.
+export const SENDING_SHOWN_AFTER_MS = 2_000;
+
 export function createKeyBar({
   state,
   elements,
@@ -102,6 +105,7 @@ export function createKeyBar({
   });
 
   elements.terminalInput.addEventListener("input", syncComposerChoice);
+  elements.terminalInput.addEventListener("input", () => { unsentDraft = null; });
   elements.terminalInput.addEventListener("promptcardchange", syncComposerChoice);
 
   elements.inputForm.addEventListener("submit", async (event) => {
@@ -121,6 +125,11 @@ export function createKeyBar({
     composerSending = true;
     syncSendButton();
     setFeedback("Sending…");
+    // Said only to a screen reader at first; on screen once it takes a while
+    // (a socket reconnecting holds the message for a few seconds).
+    const slowSending = window.setTimeout(() => {
+      if (elements.actionFeedback?.textContent === "Sending…") setFeedback("Sending…", false, { shown: true });
+    }, SENDING_SHOWN_AFTER_MS);
     // The Chat lens shows the message on its way and goes to the end at once.
     // The text itself shows only once the server says it was no password answer.
     let delivered = false;
@@ -130,7 +139,9 @@ export function createKeyBar({
     let pending = null;
     try {
       if (text) {
-        const sent = await sendText(text, paneId);
+        const again = unsentDraft?.paneId === paneId && unsentDraft.text === text;
+        unsentDraft = null;
+        const sent = await sendText(text, paneId, { again });
         secret = sent?.secret === true;
         // An answer to a password prompt is never kept, nor left on show in the chat.
         if (!sent?.secret) pending = chatLens.pend(paneId, text);
@@ -148,8 +159,10 @@ export function createKeyBar({
       refreshAfterSubmission();
     } catch (error) {
       chatLens.unsent(paneId, pending);
+      unsentDraft = text ? { paneId, text } : null;
       setFeedback(error.message, true);
     } finally {
+      window.clearTimeout(slowSending);
       if (paneId) releaseComposerDraft(paneId, { sent: delivered, text, secret });
       composerSending = false;
       // On a desktop the composer gets focus back after a click on Send, to
@@ -333,6 +346,10 @@ export function createKeyBar({
   const stoppingPanes = new Set();
   // A message on its way: Send waits for it.
   let composerSending = false;
+  // A message that failed and is still in the box as it was: sent again
+  // unchanged it is a retry (it may have arrived, and is not typed twice);
+  // anything typed in the box since makes it a new message.
+  let unsentDraft = null;
   // The mode a press started in, kept until its click: the agent's status
   // changing under the press must not turn a press on Send into Stop.
   let pressedSendMode = null;

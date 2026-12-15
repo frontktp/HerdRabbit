@@ -1,12 +1,12 @@
-import { clearedTabLabel, displayRecordLabel, displayTabLabel, navigationModel, openRenames } from "../ui-model.js?v=1.4.70";
-import { writePanePreference } from "../pane-preference.js?v=1.4.70";
-import { writeAcknowledgedCompletions } from "../completion-preference.js?v=1.4.70";
-import { dropScope, followMovedPane } from "../sidebar-drag.js?v=1.4.70";
-import { renamePaneKeys } from "../pane-rename.js?v=1.4.70";
-import { renamePaneLenses } from "../lens-preference.js?v=1.4.70";
-import { writeInputHistories } from "../input-history-preference.js?v=1.4.70";
-import { array, createElement, createIcon } from "./dom.js?v=1.4.70";
-import { idOf } from "./snapshot.js?v=1.4.70";
+import { clearedTabLabel, displayRecordLabel, displayTabLabel, navigationKey, navigationModel, openRenames, sidebarRedraw } from "../ui-model.js?v=1.4.75";
+import { writePanePreference } from "../pane-preference.js?v=1.4.75";
+import { writeAcknowledgedCompletions } from "../completion-preference.js?v=1.4.75";
+import { dropScope, followMovedPane } from "../sidebar-drag.js?v=1.4.75";
+import { renamePaneKeys } from "../pane-rename.js?v=1.4.75";
+import { renamePaneLenses } from "../lens-preference.js?v=1.4.75";
+import { writeInputHistories } from "../input-history-preference.js?v=1.4.75";
+import { array, createElement, createIcon } from "./dom.js?v=1.4.75";
+import { idOf } from "./snapshot.js?v=1.4.75";
 
 // The sidebar's tree of machines, projects and sessions, its per-machine and
 // per-session menus, renaming a session, and moving a row with what the page
@@ -175,13 +175,34 @@ export function createNavigation(deps) {
     return open.any;
   }
 
-  function renderNavigation() {
+  // What the sidebar on screen was drawn from (navigationKey), and whether a
+  // redraw was put off while the phone sidebar was shut.
+  let drawnKey = null;
+  let redrawDeferred = false;
+
+  // `ifChanged`: the snapshot read every few seconds asks this way, and an
+  // unchanged tree is left as it is (rebuilding ~2,500 nodes is a long task on
+  // a phone); while the phone sidebar is shut it is put off until it opens
+  // (flushNavigation). Every other caller changed something and draws.
+  function renderNavigation({ ifChanged = false, evenShut = false } = {}) {
     // A row being held or dragged stays where it is; the redraw waits for the drop.
     if (sidebarDrag.isActive()) {
       deps.navigationRedrawHeld = true;
       return;
     }
     deps.navigationRedrawHeld = false;
+    const key = navigationKey({ snapshot: state.snapshot || {}, state, extra: deps.navigationExtra?.() ?? null });
+    // A redraw put off is owed: what is on screen is not what drawnKey says.
+    const decision = sidebarRedraw({
+      shown: evenShut || (deps.sidebarShown?.() ?? true), ifChanged, key, drawnKey: redrawDeferred ? null : drawnKey,
+    });
+    if (decision === "defer") {
+      redrawDeferred = true;
+      return;
+    }
+    if (decision === "keep") return;
+    redrawDeferred = false;
+    drawnKey = key;
     const { servers, herdrSessions, workspaces, tabs, panes } = snapshotRecords();
     // What the tree is made of is decided by navigationModel (ui-model.js); this
     // draws it, with the page's own editing and dragging.
@@ -492,7 +513,14 @@ export function createNavigation(deps) {
     if (failed || unread) void refreshSnapshot();
   }
 
+  // Draws a redraw put off while the phone sidebar was shut: before it shows,
+  // or for a reader of its rows (the pane shortcuts).
+  function flushNavigation() {
+    if (redrawDeferred && !renameIsOpen()) renderNavigation({ evenShut: true });
+  }
+
   return {
+    flushNavigation,
     serverActionMenu,
     linkActionMenu,
     tabRenameForm,

@@ -1,0 +1,32 @@
+[0m[1m[38;5;6mhtop 3.3.0 - (C) 2004-2019 Hisham Muhammad. (C) 2020-2024 htop dev team.[0m
+[0m[1m[38;5;6mReleased under the GNU GPLv2+. See 'man' page for more info.[0m
+
+CPU usage bar: [0m[1m[[0m[1m[38;5;4mlow[0m/[0m[38;5;2mnormal[0m/[0m[38;5;1mkernel[0m/[0m[38;5;6mguest                  [0m[1m[38;5;8mused%[0m[1m][0m
+Memory bar:    [0m[1m[[0m[38;5;2mused[0m/[0m[38;5;5mshared[0m/[0m[1m[38;5;8mcompressed[0m/[0m[1m[38;5;4mbuffers[0m/[0m[38;5;3mcache          [0m[1m[38;5;8mused[0m/[0m[1m[38;5;8mtotal[0m[1m][0m
+Swap bar:      [0m[1m[[0m[38;5;1mused[0m/[0m[38;5;3mcache[0m/[0m[1m[38;5;8mfrontswap                          used[0m/[0m[1m[38;5;8mtotal[0m[1m][0m
+
+Type and layout of header meters are configurable in the setup screen.
+
+Process state: [0m[38;5;2mR[0m: running; [0m[1m[38;5;8mS[0m: sleeping; [0m[38;5;2mt[0m: traced/stopped; [0m[1m[38;5;1mZ[0m: zombie; [0m[1m[38;5;1mD[0m: disk sleep
+
+      [0m[1m[38;5;6m #: [0mhide/show header meters[0m[1m[38;5;6m            S-Tab: [0mswitch to previous screen tab
+    [0m[1m[38;5;6m Tab: [0mswitch to next screen tab[0m[1m[38;5;6m          Space: [0mtag process
+[0m[1m[38;5;6m  Arrows: [0mscroll process list                    [0m[1m[38;5;6mc: [0mtag process and its children
+[0m[1m[38;5;6m  Digits: [0mincremental PID search                 [0m[1m[38;5;6mU: [0muntag all processes
+[0m[1m[38;5;6m    F3 /: [0mincremental name search[0m[1m[38;5;6m             F9 k: [0mkill process/tagged processes
+[0m[1m[38;5;6m    F4 \: [0mincremental name filtering[0m[1m[38;5;6m          F7 ]: [0mhigher priority (root only)
+[0m[1m[38;5;6m    F5 t: [0mtree view                           [0m[1m[38;5;6mF8 [: [0mlower priority (+ nice)
+      [0m[1m[38;5;6m p: [0mtoggle program path                    [0m[1m[38;5;6ma: [0mset CPU affinity
+      [0m[1m[38;5;6m m: [0mtoggle merged command                  [0m[1m[38;5;6me: [0mshow process environment
+      [0m[1m[38;5;6m Z: [0mpause/resume process updates[0m[1m[38;5;6m           i: [0mset IO priority
+      [0m[1m[38;5;6m u: [0mshow processes of a single user[0m[1m[38;5;6m        l: [0mlist open files with lsof
+      [0m[1m[38;5;6m H: [0mhide/show user process [0m[38;5;2mthreads[0m[1m[38;5;6m         x: [0mlist file locks of process
+      [0m[1m[38;5;6m K: [0mhide/show kernel [0m[38;5;2mthreads               [0m[1m[38;5;6ms: [0mtrace syscalls with strace
+      [0m[1m[38;5;6m O: [0mhide/show processes in containers[0m[1m[38;5;6m      w: [0mwrap process command in multiple lines
+      [0m[1m[38;5;6m F: [0mcursor follows process                 [0m[1m[38;5;6mY: [0mset scheduling policy
+[0m[1m[38;5;6m   + - *: [0mexpand/collapse tree/toggle all[0m[1m[38;5;6m   F2 C S: [0msetup
+[0m[1m[38;5;6m N P M T: [0msort by PID, CPU%, MEM% or TIME[0m[1m[38;5;6m   F1 h ?: [0mshow this help screen
+      [0m[1m[38;5;6m I: [0minvert sort order                  [0m[1m[38;5;6mF10 q: [0mquit
+[0m[1m[38;5;6m  F6 > .: [0mselect sort column
+
+[0m[1m[38;5;6mPress any key to return.[0m

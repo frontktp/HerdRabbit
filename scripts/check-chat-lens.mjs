@@ -13,7 +13,8 @@ import { PaneAttachments } from "../src/pane-attachments.mjs";
 import { claudeProjectDir } from "../src/conversation/claude.mjs";
 import { ConversationService } from "../src/conversation/service.mjs";
 import { localTranscriptStore } from "../src/conversation/stores.mjs";
-import { showLens, waitForLensSwitch } from "./header-controls.mjs";
+import { showLens, waitForLensSwitch, terminalShows as terminalShowsIn } from "./header-controls.mjs";
+import { probeTerminals, terminalRenderer } from "./terminal-probe.mjs";
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright");
 
 const SESSION = "0d3f6c1e-8a3b-4c55-9d2e-6f7a8b9c0d1e";
@@ -100,6 +101,8 @@ const { server } = createHerdrHttpServer({
 server.listen(0, "127.0.0.1");
 await once(server, "listening");
 const url = `http://127.0.0.1:${server.address().port}`;
+// WebGL on (headless Chromium's SwiftShader): the terminal draws on a canvas,
+// and what it shows is read from xterm itself (terminal-probe.mjs).
 const browser = await chromium.launch({ args: ["--no-sandbox"] });
 try {
   for (const mobile of [false, true]) {
@@ -107,6 +110,7 @@ try {
     scrollBottoms.length = 0;
     const context = await browser.newContext({ serviceWorkers: "block", hasTouch: mobile, isMobile: mobile,
       viewport: { width: mobile ? 390 : 1280, height: 844 } });
+    await probeTerminals(context);
     const page = await context.newPage();
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
@@ -122,7 +126,13 @@ try {
       }
     });
     const typesSince = (count, types) => frames.slice(count).filter((frame) => types.includes(frame.type)).map((frame) => frame.type);
-    const shows = (text) => page.waitForFunction((wanted) => document.querySelector("#terminal-xterm .xterm-rows")?.textContent.replace(/ /gu, " ").includes(wanted), text);
+    // What the terminal shows. A terminal hidden under the chat draws no rows
+    // (xterm pauses while it is off screen), so there it is the output its
+    // socket brought.
+    const received = [];
+    page.on("websocket", (socket) => socket.on("framereceived", ({ payload }) => received.push(String(payload))));
+    const terminalShows = (text, timeout) => terminalShowsIn(page, received, text, timeout);
+    const shows = (text) => terminalShows(text);
     const lens = () => page.locator(".terminal-stage").getAttribute("data-lens");
     const expectScrollBottoms = async (wanted, message) => {
       const deadline = Date.now() + 3000;
@@ -136,6 +146,8 @@ try {
     await page.goto(`${url}/?pane=${encodeURIComponent("w1:p1")}`);
     await waitForLensSwitch(page);
     await shows("ready terminal");
+    // A terminal under the chat has no size yet and keeps the DOM renderer until shown.
+    if (!mobile) assert.equal(await terminalRenderer(page, "#terminal-xterm"), "webgl", "the terminal draws with WebGL");
     // A pane never chosen for: Chat on a phone, Terminal on a desktop.
     await page.waitForFunction(() => document.querySelector("#lens-chat").getAttribute("aria-disabled") === "false");
     assert.equal(await lens(), mobile ? "chat" : "terminal", "the default lens follows the device");
@@ -438,6 +450,7 @@ try {
     await shows("ready terminal");
     await page.waitForFunction(() => document.querySelector("#lens-chat").getAttribute("aria-disabled") === "false");
     assert.equal(await lens(), "terminal", "the lens chosen last for the pane comes back");
+    await page.waitForFunction(() => document.querySelector("#terminal-xterm").dataset.terminalRenderer === "webgl", null, { timeout: 5_000 });
     await page.waitForTimeout(300);
     assert.deepEqual(scrollBottoms, [], "a page loaded in the terminal lens scrolls nothing");
     // On a wide window each lens button shows its icon and word on one line,

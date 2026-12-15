@@ -37,3 +37,22 @@ export async function clickViewControl(page, name) {
   if (!(await isPhoneHeader(page))) return page.locator(`#${name}`).click();
   await chooseMoreAction(page, name);
 }
+
+// Waits until the terminal shows `text`. A terminal not on screen (the Chat
+// lens over it) draws nothing, so then what reached it over the socket
+// (`received`, the payloads the check collects) counts instead.
+export async function terminalShows(page, received, text, timeout = 30_000) {
+  const deadline = Date.now() + timeout;
+  for (;;) {
+    const shown = await page.evaluate((wanted) => {
+      const terminal = document.querySelector("#terminal-xterm");
+      if (!terminal?.checkVisibility()) return null;
+      // The DOM renderer's rows, or what xterm holds (terminal-probe.mjs) under WebGL.
+      const text = terminal.querySelector(".xterm-rows")?.textContent ?? window.__terminalText?.("#terminal-xterm");
+      return text?.replace(/\u00a0/gu, " ").includes(wanted) ?? false;
+    }, text);
+    if (shown === true || (shown === null && received.some((payload) => payload.includes(text)))) return;
+    if (Date.now() > deadline) throw new Error(`the terminal never showed ${JSON.stringify(text)}`);
+    await page.waitForTimeout(50);
+  }
+}

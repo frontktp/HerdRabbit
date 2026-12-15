@@ -6,10 +6,10 @@
 // Adapted from herdr-web-ui (MIT, Copyright (c) 2026 devswha),
 // https://github.com/devswha/herdr-web-ui -- src/components/ChatView.tsx and
 // ChatView.css, rewritten as plain DOM code without React.
-import { COPY_ICONS, renderMarkdown } from "./markdown.js?v=1.4.70";
-import { highlightCodeBlocks } from "./code-highlight.js?v=1.4.70";
-import { copyMenu } from "./copy-menu.js?v=1.4.70";
-import { lineDiff } from "./diff.js?v=1.4.70";
+import { COPY_ICONS, renderMarkdown } from "./markdown.js?v=1.4.75";
+import { highlightCodeBlocks } from "./code-highlight.js?v=1.4.75";
+import { copyMenu } from "./copy-menu.js?v=1.4.75";
+import { lineDiff } from "./diff.js?v=1.4.75";
 import {
   deliveredFiles,
   formatWorkDuration,
@@ -30,10 +30,10 @@ import {
   workFailed,
   workSummary,
   workTitle,
-} from "./work-blocks.js?v=1.4.70";
-import { paneRenames } from "../pane-rename.js?v=1.4.70";
-import { ConversationLoader } from "./conversation-refresh.js?v=1.4.70";
-import { OPTIMISTIC_MS, PENDING_CLOCK_ICON, answerRecord, foldsUserMessage, pendingMessage, pendingShowsClock, settleAnswers, settlePending, showsWorking, workingSince as turnBegan, workingText } from "./chat-activity.js?v=1.4.70";
+} from "./work-blocks.js?v=1.4.75";
+import { paneRenames } from "../pane-rename.js?v=1.4.75";
+import { ConversationLoader } from "./conversation-refresh.js?v=1.4.75";
+import { OPTIMISTIC_MS, PENDING_CLOCK_ICON, answerRecord, foldsUserMessage, pendingMessage, pendingShowsClock, settleAnswers, settlePending, showsWorking, workingSince as turnBegan, workingText } from "./chat-activity.js?v=1.4.75";
 import {
   chatMayBecomeAvailable,
   chatReadBusy,
@@ -42,7 +42,7 @@ import {
   readOpenPanesIn,
   readPaneLens,
   writePaneLens,
-} from "../lens-preference.js?v=1.4.70";
+} from "../lens-preference.js?v=1.4.75";
 
 // Scrolling this close to the top reads the page before it.
 const LOAD_OLDER_PX = 400;
@@ -50,6 +50,10 @@ const LOAD_OLDER_PX = 400;
 const FOLLOW_BOTTOM_PX = 48;
 // Panes whose chat is kept while another is shown.
 const KEPT_CHATS = 4;
+// What the Chat button is called for each kind of view it shows.
+const LENS_NAMES = Object.freeze({ chat: "Chat", wbs: "WBS", htop: "htop" });
+// What its title says it shows.
+const LENS_TITLES = Object.freeze({ chat: "Show the conversation", wbs: "Show the WBS", htop: "Show htop" });
 // Answers kept per pane for If-None-Match.
 const KEPT_ANSWERS = 16;
 // While the chat is shown, a read now and then in case a change was missed.
@@ -1030,9 +1034,15 @@ export function chatsToDrop(order, { keep, kept }) {
 // to be drawn again (a pane's chat became available or not, a lens chosen),
 // which hands them in again; `onCells(cells, paneId)` hears the cells after
 // each change (null without a split).
+// `views` are what a pane that is no agent's shows in this lens instead of a
+// conversation, by the name the page gives it: { wbs: ({ paneId, document,
+// onAvailability, onViewInTerminal }) => view } (public/wbs/wbs-view.js,
+// public/htop/htop-view.js). A view has a chat's face (root, show, hide,
+// refresh, destroy, visible) and `kind`, its name; the Chat button then says
+// that name ("WBS", "htop").
 export function createChatLens({ document = globalThis.document, stage, host, chatButton, terminalButton, group,
   storage, layout, connection, fetchJson, isLinkablePath = () => false, onOpenPath = () => {}, onCopy = () => {},
-  onLensChange = () => {}, onChatDrawn = () => {}, onCellsChange = () => {}, onCells = () => {}, images = null }) {
+  onLensChange = () => {}, onChatDrawn = () => {}, onCellsChange = () => {}, onCells = () => {}, images = null, views = {} }) {
   const chats = new Map();
   // paneId -> { state: "checking" | "available" | "unavailable", reason, checkedAt }
   const availability = new Map();
@@ -1050,31 +1060,48 @@ export function createChatLens({ document = globalThis.document, stage, host, ch
   let cells = null;
   const gridPanes = new Set();
   // The lens and pane last told to onLensChange.
-  let reported = { lens: "terminal", paneId: null };
+  // `kind`: what the lens shows ("chat", "wbs", "htop"), null over the terminal.
+  let reported = { lens: "terminal", paneId: null, kind: null };
   // Lenses chosen on this page, ahead of storage (which may refuse to keep them).
   const chosen = new Map();
   const shortcut = /Mac|iPhone|iPad/u.test(globalThis.navigator?.platform ?? "") ? "Cmd+J" : "Ctrl+J";
 
+  // What the pane shows in this lens: "chat" (its conversation) or the name
+  // of one of `views` ("wbs", "htop").
+  const kindOf = (id) => (Object.hasOwn(views, agentOf(id) ?? "") ? agentOf(id) : "chat");
+
   function chatFor(id) {
     let chat = chats.get(id);
+    // the pane's program changed (wbs or htop ended, an agent started): what it
+    // showed goes, and the new one is read afresh
+    if (chat && (chat.kind ?? "chat") !== kindOf(id)) {
+      chat.hide();
+      chat.destroy();
+      chats.delete(id);
+      availability.delete(id);
+      chat = null;
+    }
     if (chat) {
       chats.delete(id);
       chats.set(id, chat);
       return chat;
     }
-    chat = createPaneChat({
+    const onAvailability = ({ available, reason = null }) => {
+      const before = availability.get(id);
+      availability.set(id, available ? { state: "available", reason: null, checkedAt: Date.now() }
+        : { state: "unavailable", reason, checkedAt: Date.now() });
+      if (before?.state === availability.get(id).state && before?.reason === reason) return;
+      // a cell's Chat button follows: the split is drawn again
+      if (cells !== null && gridPanes.has(id)) onCellsChange();
+      else apply();
+    };
+    const kind = kindOf(id);
+    const onViewInTerminal = () => setLensFor(id, "terminal");
+    chat = kind !== "chat" ? views[kind]({ paneId: id, document, onAvailability, onViewInTerminal }) : createPaneChat({
       paneId: id, document, fetchJson, isLinkablePath, onOpenPath, onCopy, images,
-      onViewInTerminal: () => setLensFor(id, "terminal"),
+      onViewInTerminal,
       onDrawn: (drawn) => onChatDrawn(chat, drawn),
-      onAvailability: ({ available, reason = null }) => {
-        const before = availability.get(id);
-        availability.set(id, available ? { state: "available", reason: null, checkedAt: Date.now() }
-          : { state: "unavailable", reason, checkedAt: Date.now() });
-        if (before?.state === availability.get(id).state && before?.reason === reason) return;
-        // a cell's Chat button follows: the split is drawn again
-        if (cells !== null && gridPanes.has(id)) onCellsChange();
-        else apply();
-      },
+      onAvailability,
     });
     host.append(chat.root);
     chats.set(id, chat);
@@ -1096,6 +1123,12 @@ export function createChatLens({ document = globalThis.document, stage, host, ch
   const agentOf = (id) => (id === paneId ? agentName : agents.get(id) ?? null);
   const hasChat = (id) => id !== null && agentOf(id) !== null && chatAvailable(id);
 
+  // What the Chat button of pane `id` says.
+  function chatTitle(id, available) {
+    if (!available) return chatUnavailableText(unavailableReason(id));
+    return `${LENS_TITLES[kindOf(id)] ?? LENS_TITLES.chat} (${shortcut})`;
+  }
+
   function unavailableReason(id) {
     if (!agentOf(id)) return "not_supported_agent";
     return availability.get(id)?.reason ?? null;
@@ -1104,9 +1137,9 @@ export function createChatLens({ document = globalThis.document, stage, host, ch
   // Reads a pane's conversation once to learn whether it has a chat, and again
   // after a while when the reason may pass (no session yet).
   function check(id, agent) {
+    const chat = chatFor(id);
     const known = availability.get(id);
     const stale = known?.state === "unavailable" && chatMayBecomeAvailable(known.reason) && Date.now() - known.checkedAt > RECHECK_MS;
-    const chat = chatFor(id);
     chat.setAgent(agent);
     if (!known || stale) {
       if (!known) availability.set(id, { state: "checking", reason: null, checkedAt: Date.now() });
@@ -1146,7 +1179,8 @@ export function createChatLens({ document = globalThis.document, stage, host, ch
     const next = paneId === null ? "terminal"
       : cells !== null ? cells.get(paneId)?.lens ?? "terminal"
         : wantedLens(paneId, available);
-    const changed = next !== reported.lens || paneId !== reported.paneId;
+    const shownKind = paneId === null || next !== "chat" ? null : kindOf(paneId);
+    const changed = next !== reported.lens || paneId !== reported.paneId || shownKind !== reported.kind;
     lens = next;
     const shown = cells !== null
       ? [...cells].filter(([, cell]) => cell.lens === "chat").map(([id]) => id)
@@ -1175,15 +1209,22 @@ export function createChatLens({ document = globalThis.document, stage, host, ch
     chatButton.setAttribute("aria-pressed", String(lens === "chat"));
     terminalButton.setAttribute("aria-pressed", String(lens === "terminal"));
     chatButton.setAttribute("aria-disabled", String(!available));
-    chatButton.title = available ? `Show the conversation (${shortcut})` : chatUnavailableText(unavailableReason(paneId));
+    chatButton.title = chatTitle(paneId, available);
+    // a WBS or htop pane's button says so, in words and icon
+    const kind = paneId === null ? "chat" : kindOf(paneId);
+    if (chatButton.dataset.view !== kind) {
+      chatButton.dataset.view = kind;
+      const word = chatButton.querySelector?.(".lens-label");
+      if (word) word.textContent = LENS_NAMES[kind] ?? LENS_NAMES.chat;
+    }
     terminalButton.title = `Show the terminal (${shortcut})`;
     group.hidden = paneId === null;
     watchOnly(shown);
     onCells(cells === null ? null : [...cells].map(([id, cell]) => ({ paneId: id, ...cell })), paneId);
     if (changed) {
       const previous = reported;
-      reported = { lens, paneId };
-      onLensChange(lens, paneId, previous);
+      reported = { lens, paneId, kind: shownKind };
+      onLensChange(lens, paneId, previous, shownKind);
     }
   }
 
@@ -1257,7 +1298,8 @@ export function createChatLens({ document = globalThis.document, stage, host, ch
       return {
         lens: wantedLens(id, available),
         chatAvailable: available,
-        chatTitle: available ? `Show the conversation (${shortcut})` : chatUnavailableText(unavailableReason(id)),
+        chatTitle: chatTitle(id, available),
+        view: kindOf(id),
       };
     },
     // The split's cells on screen ([{ paneId, lens, roomy, host, agent, status }]),

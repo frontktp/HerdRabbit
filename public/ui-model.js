@@ -1,5 +1,5 @@
-import { AGENTS, MARK_PRIORITY } from "./agents.js?v=1.4.70";
-import { isWindowsPath, splitPath, trimTrailingSlashes } from "./path-links.js?v=1.4.70";
+import { AGENTS, MARK_PRIORITY } from "./agents.js?v=1.4.75";
+import { isWindowsPath, splitPath, trimTrailingSlashes } from "./path-links.js?v=1.4.75";
 
 export const HISTORY_PAGE_LINES = 200;
 const AGENT_STATUS_ICONS = Object.freeze({
@@ -73,6 +73,40 @@ export function outputPollingDecision({
       previousStatus === "working" &&
       ["done", "blocked", "idle"].includes(currentStatus),
   };
+}
+
+// What the sidebar is drawn from, as one string: the snapshot's records and the
+// page's own marks on them (selection, completions seen, folds, renames, menus,
+// the page's connection). Two equal keys draw the same tree, so the snapshot
+// read every few seconds redraws the sidebar only when this changes.
+// `extra`: what else the rows show that is not in state, such as the view
+// split marks (the page's view splits and whether one is on screen).
+export function navigationKey({ snapshot = {}, state = {}, extra = null } = {}) {
+  const list = (value) => (value instanceof Map || value instanceof Set ? [...value] : value ?? null);
+  return JSON.stringify([
+    snapshot.servers ?? null, snapshot.herdr_sessions ?? null, snapshot.workspaces ?? null,
+    snapshot.tabs ?? null, snapshot.panes ?? null, snapshot.agents ?? null,
+    snapshot.focused_pane_id ?? null,
+    state.selectedPaneId ?? null, state.preferredPaneId ?? null,
+    list(state.acknowledgedCompletions), list(state.lastPaneOfTab), list(state.paneViews),
+    list(state.collapsedWorkspaceIds), list(state.collapsedGroupIds), list(state.expandedSplitTabIds),
+    state.editingWorkspaceId ?? null, state.editingTabId ?? null, state.editingServerId ?? null,
+    state.openActionMenuId ?? null, state.mutationBusy === true, state.connectPcAvailable === true,
+    state.connection ?? null, extra,
+  ]);
+}
+
+// What a request to draw the sidebar does. `ifChanged` is the snapshot read
+// every few seconds (and a status event): while the phone sidebar is shut it
+// is put off, "defer", and drawn as the sidebar opens; when it would draw what
+// is already there it is "keep". Any other request follows something the user
+// did (picked a pane, renamed, opened a split) and draws, shut or not, so the
+// rows always say which pane is selected.
+export function sidebarRedraw({ shown = true, ifChanged = false, key = null, drawnKey = null } = {}) {
+  if (!ifChanged) return "draw";
+  if (!shown) return "defer";
+  if (key !== null && key === drawnKey) return "keep";
+  return "draw";
 }
 
 export function sidebarPresentation({ isDesktop, desktopCollapsed, mobileOpen }) {

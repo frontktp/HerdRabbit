@@ -1,13 +1,35 @@
-import { outputTextForUpdate } from "./ui-model.js?v=1.4.70";
+import { outputTextForUpdate } from "./ui-model.js?v=1.4.75";
 
 const CONVERSATION_MESSAGES = new Set(["conversation-changed", "conversation-unavailable"]);
 const PROMPT_MESSAGES = new Set(["prompt", "prompt-unavailable"]);
 const ATTACH_MESSAGES = new Set(["pty-data", "input-ready", "attach-held", "attach-resumed", "pane-geometry",
   "attach-unavailable", "attach-error", "pty-exit", "pty-input-dropped"]);
 
+// How often a live socket is asked whether it still answers, and how long an
+// answer may take. A link that died without closing (a phone between networks)
+// keeps its socket OPEN, and the browser only says so a minute later.
+export const PING_INTERVAL_MS = 10_000;
+export const PONG_TIMEOUT_MS = 5_000;
+// Back from the background, the socket is asked once at once, and answers sooner.
+export const RESUME_PONG_TIMEOUT_MS = 3_000;
+// How long a message waits for a socket that is reconnecting before it fails.
+export const SEND_QUEUE_MS = 5_000;
+export const ACK_TIMEOUT_MS = 10_000;
+// A message that may or may not have arrived (no acknowledgement came) keeps
+// its key this long: sent again as a retry ({ again: true }) under it, the
+// server delivers it once.
+export const UNCONFIRMED_KEEP_MS = 120_000;
+
+const DISCONNECTED = "Terminal disconnected. Unconfirmed input was not resent.";
+const RECONNECTING = "Terminal is reconnecting. Try again when its screen returns.";
+const UNCONFIRMED = "Input was not confirmed and may have arrived. Sending it again will not send it twice.";
+
 export function terminalConnection({ credentials, onOutput, onDisconnect, onAuthenticationRequired,
   onStatus = () => {}, onStatusesReady = () => {}, onStatusesUnavailable = () => {},
-  WebSocketImpl = WebSocket, url = new URL("/api/terminal", location.href.replace(/^http/, "ws")) }) {
+  WebSocketImpl = WebSocket, url = new URL("/api/terminal", location.href.replace(/^http/, "ws")),
+  pingIntervalMs = PING_INTERVAL_MS, pongTimeoutMs = PONG_TIMEOUT_MS, resumePongTimeoutMs = RESUME_PONG_TIMEOUT_MS,
+  sendQueueMs = SEND_QUEUE_MS, ackTimeoutMs = ACK_TIMEOUT_MS, unconfirmedKeepMs = UNCONFIRMED_KEEP_MS,
+  now = () => Date.now() }) {
   let socket = null;
   let ready = false;
   let wanted = null;
@@ -19,6 +41,16 @@ export function terminalConnection({ credentials, onOutput, onDisconnect, onAuth
   let statusIds = [];
   let statusKey = null;
   const pending = new Map();
+  // Messages sent while the socket reconnects, sent once it is ready.
+  const queued = [];
+  // Messages whose delivery is unknown, by what they say: { key, until }.
+  const unconfirmed = new Map();
+  // The heartbeat: whether this server answers pings, the timer that sends
+  // them, and the one waiting for an answer.
+  let pings = false;
+  let heartbeat = null;
+  let pongTimer = null;
+  let nextPing = 0;
   // The pane whose attached terminal this page shows, attached again after a reconnect.
   let attached = null;
   // Kept open with nothing attached or watched: a grid's cells have sockets of
@@ -50,17 +82,108 @@ export function terminalConnection({ credentials, onOutput, onDisconnect, onAuth
     socket.send(JSON.stringify(message));
     return true;
   }
+  // What a message says, to know it again when it is sent again.
+  function fingerprint(message) {
+    return JSON.stringify([message.paneId, message.text, message.submit === true]);
+  }
+  // A message with text gets a random key, for the server to deliver it once.
+  // A retry of one whose delivery is still unknown keeps that one's key; any
+  // other send is a new message, the same words or not.
+  function keyFor(message, again) {
+    if (typeof message.text !== "string") return undefined;
+    const known = again ? unconfirmed.get(fingerprint(message)) : null;
+    if (known && known.until > now()) return known.key;
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  }
+  function markUnconfirmed(message) {
+    if (!message?.key) return;
+    for (const [print, item] of unconfirmed) if (item.until <= now()) unconfirmed.delete(print);
+    unconfirmed.set(fingerprint(message), { key: message.key, until: now() + unconfirmedKeepMs });
+  }
   function rejectPending(error) {
-    for (const item of pending.values()) { clearTimeout(item.timer); item.reject(error); }
+    for (const item of pending.values()) { clearTimeout(item.timer); markUnconfirmed(item.message); item.reject(error); }
     pending.clear();
   }
+  function stopHeartbeat() {
+    clearInterval(heartbeat);
+    heartbeat = null;
+    clearTimeout(pongTimer);
+    pongTimer = null;
+  }
+  // Asks the socket to answer; no answer in time is a dead link.
+  function probe(timeoutMs = pongTimeoutMs) {
+    if (!pings || !ready || pongTimer || socket?.readyState !== WebSocketImpl.OPEN) return;
+    nextPing += 1;
+    socket.send(JSON.stringify({ type: "ping", id: nextPing }));
+    pongTimer = setTimeout(() => {
+      pongTimer = null;
+      startOver();
+    }, timeoutMs);
+  }
+  // Lets the socket go at once, its handlers with it: a dead link's close
+  // event may come a minute late, and a new socket is not opened until then.
+  function dropSocket() {
+    const stale = socket;
+    stopHeartbeat();
+    if (!stale) return;
+    socket = null;
+    ready = false;
+    snapshot = null;
+    statusKey = null;
+    stale.onopen = null;
+    stale.onclose = null;
+    stale.onmessage = null;
+    try { stale.close(); } catch {}
+    rejectPending(new Error(DISCONNECTED));
+  }
+  // A socket that stopped answering: a new one now, said as a lost connection.
+  function startOver() {
+    dropSocket();
+    clearTimeout(retry);
+    retry = null;
+    retryDelay = 250;
+    onDisconnect(new Error(DISCONNECTED));
+    if (suspended) return;
+    setConnectionState("connecting", { failed: true });
+    connect();
+  }
+  // Sends one message and waits for its acknowledgement.
+  function dispatch(message, waitForAck) {
+    const id = ++nextId;
+    try { transmit({ ...message, id }); }
+    catch (error) { return Promise.reject(error); }
+    const acknowledged = new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        const item = pending.get(id);
+        pending.delete(id);
+        markUnconfirmed(item?.message);
+        reject(new Error(UNCONFIRMED));
+        startOver();
+      }, ackTimeoutMs);
+      pending.set(id, { resolve, reject, timer, message });
+    });
+    if (waitForAck) return acknowledged;
+    acknowledged.catch(() => {});
+    return Promise.resolve();
+  }
+  function sendQueued() {
+    while (queued.length && ready) {
+      const item = queued.shift();
+      clearTimeout(item.timer);
+      dispatch(item.message, item.waitForAck).then(item.resolve, item.reject);
+    }
+  }
+  function rejectQueued(error) {
+    for (const item of queued.splice(0)) { clearTimeout(item.timer); item.reject(error); }
+  }
   function transmit(message) {
-    if (!ready || socket?.readyState !== WebSocketImpl.OPEN) throw new Error("Terminal is reconnecting. Try again when its screen returns.");
+    if (!ready || socket?.readyState !== WebSocketImpl.OPEN) throw new Error(RECONNECTING);
     if (socket.bufferedAmount > 256 * 1024) throw new Error("Terminal connection is too slow. Input stopped.");
     socket.send(JSON.stringify(message));
   }
   function connect() {
-    if (suspended || socket || (!wanted && !attached && !held && conversations.size === 0 && prompts.size === 0)) return;
+    if (suspended || socket || (!wanted && !attached && !held && conversations.size === 0 && prompts.size === 0 && queued.length === 0)) return;
     const current = new WebSocketImpl(url);
     socket = current;
     setConnectionState("connecting");
@@ -73,6 +196,10 @@ export function terminalConnection({ credentials, onOutput, onDisconnect, onAuth
           ready = true;
           retryDelay = 250;
           snapshot = null;
+          // A server that answers pings says so; an older one is not asked.
+          pings = message.ping === true;
+          stopHeartbeat();
+          if (pings) heartbeat = setInterval(() => probe(), pingIntervalMs);
           setConnectionState("ready", { failed: false });
           if (wanted) transmit({ type: "watch", ...wanted });
           statusKey = JSON.stringify(statusIds);
@@ -80,6 +207,10 @@ export function terminalConnection({ credentials, onOutput, onDisconnect, onAuth
           for (const paneId of conversations) transmit({ type: "watch-conversation", paneId });
           for (const paneId of prompts) transmit({ type: "watch-prompt", paneId });
           for (const listener of reconnectListeners) listener();
+          sendQueued();
+        } else if (message.type === "pong") {
+          clearTimeout(pongTimer);
+          pongTimer = null;
         } else if (ATTACH_MESSAGES.has(message.type)) {
           for (const listener of attachListeners) listener(message);
         } else if (CONVERSATION_MESSAGES.has(message.type)) {
@@ -100,7 +231,14 @@ export function terminalConnection({ credentials, onOutput, onDisconnect, onAuth
           onOutput(snapshot);
         } else if (message.type === "ack") {
           const item = pending.get(message.id);
-          if (item) { clearTimeout(item.timer); pending.delete(message.id); item.resolve(message); }
+          if (item) {
+            clearTimeout(item.timer);
+            pending.delete(message.id);
+            // Confirmed: the same words sent later are a new message.
+            const print = item.message?.key ? fingerprint(item.message) : null;
+            if (print && unconfirmed.get(print)?.key === item.message.key) unconfirmed.delete(print);
+            item.resolve(message);
+          }
         } else if (message.type === "error") {
           throw new Error(message.message || "Terminal connection failed");
         }
@@ -117,10 +255,12 @@ export function terminalConnection({ credentials, onOutput, onDisconnect, onAuth
       ready = false;
       snapshot = null;
       statusKey = null;
-      const error = new Error("Terminal disconnected. Unconfirmed input was not resent.");
+      stopHeartbeat();
+      const error = new Error(DISCONNECTED);
       rejectPending(error);
       if (event.code === 4001) {
         suspended = true;
+        rejectQueued(new Error("Sign in again to send."));
         setConnectionState("signed-out", { failed: true });
         onAuthenticationRequired();
         return;
@@ -148,17 +288,7 @@ export function terminalConnection({ credentials, onOutput, onDisconnect, onAuth
       retry = null;
       retryDelay = 250;
       suspended = false;
-      const stale = socket;
-      if (stale) {
-        socket = null;
-        ready = false;
-        snapshot = null;
-        statusKey = null;
-        stale.onclose = null;
-        stale.onmessage = null;
-        try { stale.close(); } catch {}
-        rejectPending(new Error("Terminal disconnected. Unconfirmed input was not resent."));
-      }
+      dropSocket();
       connect();
     },
     onConversation(listener) { conversationListeners.add(listener); },
@@ -201,10 +331,13 @@ export function terminalConnection({ credentials, onOutput, onDisconnect, onAuth
       held = true;
       if (!suspended) connect();
     },
-    // Connects again after pause(), keeping what was wanted.
+    // Connects again after pause(), keeping what was wanted. A socket that is
+    // not open is given up for a new one at once; an open one is asked to answer.
     resume() {
       suspended = false;
-      connect();
+      if (socket && socket.readyState !== WebSocketImpl.OPEN) dropSocket();
+      if (socket) probe(resumePongTimeoutMs);
+      else connect();
     },
     // False when the socket is reconnecting and the typing went nowhere.
     ptyInput(paneId, data) { return transmitIfReady({ type: "pty-input", paneId, data }); },
@@ -234,26 +367,36 @@ export function terminalConnection({ credentials, onOutput, onDisconnect, onAuth
       connect();
     },
     latest(paneId, lines) { return snapshot?.paneId === paneId && snapshot.requestedLines === lines ? snapshot : null; },
-    send(item, { waitForAck = true } = {}) {
-      const id = ++nextId;
-      try { transmit({ type: "input", id, ...item }); }
-      catch (error) { return Promise.reject(error); }
-      const acknowledged = new Promise((resolve, reject) => {
-        const timer = setTimeout(() => {
-          pending.delete(id);
-          reject(new Error("Input acknowledgement timed out; it was not resent."));
-          socket?.close();
-        }, 10_000);
-        pending.set(id, { resolve, reject, timer });
+    // Sent now, or, while the socket reconnects, once it is ready if that is
+    // within sendQueueMs. A message with text carries a key the server
+    // delivers once; `again` says this is the same message sent again after
+    // no acknowledgement came, so it is not typed twice.
+    send(item, { waitForAck = true, again = false } = {}) {
+      const message = { type: "input", ...item };
+      const key = keyFor(message, again);
+      if (key) message.key = key;
+      if (ready && socket?.readyState === WebSocketImpl.OPEN) return dispatch(message, waitForAck);
+      if (suspended) return Promise.reject(new Error(connectionState.state === "signed-out" ? "Sign in again to send." : RECONNECTING));
+      return new Promise((resolve, reject) => {
+        const entry = { message, waitForAck, resolve, reject, timer: null };
+        entry.timer = setTimeout(() => {
+          const at = queued.indexOf(entry);
+          if (at >= 0) queued.splice(at, 1);
+          reject(new Error(RECONNECTING));
+        }, sendQueueMs);
+        queued.push(entry);
+        // No socket on its way (a backoff wait): one is opened now.
+        if (!socket) {
+          clearTimeout(retry);
+          retry = null;
+          connect();
+        }
       });
-      if (waitForAck) return acknowledged;
-      acknowledged.catch(() => {});
-      return Promise.resolve();
     },
     pause() {
       suspended = true;
       clearTimeout(retry);
-      socket?.close();
+      dropSocket();
       // A sign-in that ran out stays said while the page asks for a new one.
       if (connectionState.state !== "signed-out") setConnectionState("paused", { failed: false });
     },

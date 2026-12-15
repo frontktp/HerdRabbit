@@ -90,6 +90,7 @@
   --agent-unknown: #5c5c5c;
   --status-ok: #6fd98f;
   --status-attention: #ff9f43;
+  --in-progress: #ffd166;
   --navigator-surface: #090c0f;
   --workspace-heading: #cbd5dc;
   --selected-border: #395446;
@@ -168,6 +169,7 @@
   --agent-unknown: #748079;
   --status-ok: #1f8a4c;
   --status-attention: #c2610c;
+  --in-progress: #b88a00;
   /* Opaque: the phone sidebar covers the page, which must not show through. */
   --navigator-surface: #f8fbf9;
   --workspace-heading: #34473e;

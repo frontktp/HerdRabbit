@@ -16,6 +16,7 @@ import { createHerdrHttpServer } from "../src/http-server.mjs";
 import { PaneAttachments } from "../src/pane-attachments.mjs";
 import { localProtectedPaths } from "../src/protected-paths.mjs";
 import { SlashCommandCatalog } from "../src/slash-commands.mjs";
+import { terminalShows as terminalShowsIn } from "./header-controls.mjs";
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright");
 
 const root = await mkdtemp(join(tmpdir(), "slash-"));
@@ -65,7 +66,10 @@ await once(server, "listening");
 const url = `http://127.0.0.1:${server.address().port}`;
 const shots = process.env.SLASH_SCREENSHOTS;
 if (shots) await mkdir(shots, { recursive: true });
-const browser = await chromium.launch({ args: ["--no-sandbox"] });
+// --disable-webgl: the terminal draws with the DOM renderer, whose rows this
+// check reads as text (WebGL draws them on a canvas; check-terminal-webgl.mjs
+// covers that renderer).
+const browser = await chromium.launch({ args: ["--no-sandbox", "--disable-webgl"] });
 
 try {
   for (const mobile of [false, true]) {
@@ -75,6 +79,12 @@ try {
       viewport: { width: mobile ? 390 : 1280, height: 844 },
     });
     const page = await context.newPage();
+    // What the terminal shows. A terminal hidden under the chat draws no rows
+    // (xterm pauses while it is off screen), so there it is the output its
+    // socket brought.
+    const received = [];
+    page.on("websocket", (socket) => socket.on("framereceived", ({ payload }) => received.push(String(payload))));
+    const terminalShows = (text, timeout) => terminalShowsIn(page, received, text, timeout);
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     const input = page.locator("#terminal-input");
@@ -100,7 +110,7 @@ try {
     };
     const openPane = async (paneId) => {
       await page.goto(`${url}/?pane=${encodeURIComponent(paneId)}`);
-      await page.waitForFunction(() => document.querySelector("#terminal-xterm .xterm-rows")?.textContent.includes("ready"));
+      await terminalShows("ready");
       await input.click();
     };
 

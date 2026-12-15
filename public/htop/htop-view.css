@@ -1,0 +1,360 @@
+/* The htop lens (public/htop/htop-view.js): a pane running htop, drawn from
+   htop's own screen in the Chat lens's place. A bar is green, yellow past
+   70% and red past 90%. */
+
+/* --- the pane header's button for an htop pane ---------------------------- */
+
+.lens-icon-htop,
+[data-view="htop"] > .lens-icon:not(.lens-icon-htop) {
+  display: none;
+}
+
+[data-view="htop"] > .lens-icon-htop {
+  display: block;
+}
+
+/* Read only: what the composer sends would go to htop as keys (k kills, F9
+   too), so it hides while the lens shows htop (app/chat-lens.js sets the
+   body's data-lens-view) and is back in the Terminal lens. The feedback line stays. */
+body[data-lens-view="htop"] .input-composer {
+  display: none;
+}
+
+/* --- the view ------------------------------------------------------------ */
+
+.htop-pane {
+  --htop-ok: var(--status-ok);
+  --htop-warning: var(--in-progress);
+  --htop-danger: var(--danger);
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--font-md);
+  line-height: 1.3;
+  overflow: hidden;
+}
+
+.htop-pane[hidden] {
+  display: none;
+}
+
+.htop-toolbar {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--line);
+}
+
+.htop-heading {
+  margin: 0;
+  font-size: var(--font-lg);
+  font-weight: 700;
+}
+
+.htop-status {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--font-xs);
+}
+
+.htop-status[data-error="true"] {
+  color: var(--danger);
+}
+
+.htop-body {
+  min-width: 0;
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+.htop-body:focus {
+  outline: none;
+}
+
+.htop-empty {
+  margin: 0;
+  padding: var(--space-4);
+  color: var(--muted);
+}
+
+.htop-empty p {
+  margin: 0 0 var(--space-3);
+}
+
+/* A bar of a meter: its fill is the share used. */
+.htop-bar {
+  position: relative;
+  min-width: 0;
+  height: 8px;
+  display: block;
+  overflow: hidden;
+  border-radius: var(--radius-xs);
+  background: var(--sunken-surface);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.htop-bar-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--htop-fill);
+  background: var(--htop-ok);
+}
+
+.htop-bar.is-warning .htop-bar-fill { background: var(--htop-warning); }
+.htop-bar.is-danger .htop-bar-fill { background: var(--htop-danger); }
+
+/* --- a wide screen: the meters and the table ----------------------------- */
+
+.htop-meters {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(220px, 2fr);
+  gap: var(--space-3) var(--space-5);
+  padding: var(--space-3);
+  border-bottom: 1px solid var(--line);
+}
+
+.htop-cores {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: var(--space-1) var(--space-3);
+  align-content: start;
+}
+
+.htop-meter-side {
+  display: grid;
+  gap: var(--space-1);
+  align-content: start;
+}
+
+.htop-meter {
+  display: grid;
+  grid-template-columns: 3ch minmax(40px, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+  font-family: var(--mono);
+  font-size: var(--font-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.htop-meter-label {
+  color: var(--muted);
+  text-align: right;
+}
+
+.htop-meter-value {
+  min-width: 6ch;
+  text-align: right;
+}
+
+.htop-facts {
+  display: grid;
+  gap: var(--space-1);
+  margin: var(--space-2) 0 0;
+}
+
+.htop-fact {
+  display: flex;
+  gap: var(--space-2);
+  font-size: var(--font-sm);
+}
+
+.htop-fact dt {
+  min-width: 96px;
+  color: var(--muted);
+}
+
+.htop-fact dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.htop-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--mono);
+  font-size: var(--font-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.htop-table th,
+.htop-table td {
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 50%, transparent);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.htop-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: var(--layer-raised);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: var(--font-xs);
+  font-weight: 600;
+  border-bottom-color: var(--line);
+}
+
+.htop-table .is-number {
+  text-align: right;
+}
+
+.htop-table td.htop-command {
+  width: 100%;
+  max-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.htop-table tbody tr:hover {
+  background: var(--hover-surface);
+}
+
+/* --- a phone: the cards and the process rows ---------------------------- */
+
+.htop-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  padding: var(--space-3);
+}
+
+.htop-card {
+  min-width: 0;
+  display: grid;
+  gap: var(--space-1);
+  align-content: start;
+  padding: var(--space-2-5) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--card-surface);
+}
+
+.htop-card-title,
+.htop-card-detail {
+  color: var(--muted);
+  font-size: var(--font-xs);
+}
+
+.htop-card-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-xl);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Several numbers (the three loads, an uptime in days): smaller, and they may wrap. */
+.htop-card-value.is-long {
+  white-space: normal;
+  font-size: var(--font-lg);
+}
+
+.htop-list {
+  margin: 0;
+  padding: 0 var(--space-3) var(--space-3);
+  list-style: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.htop-row {
+  min-width: 0;
+  border-bottom: 1px solid var(--line);
+}
+
+/* A row is a button: pressed, it shows the whole command, wrapped. */
+.htop-row-open {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-2) 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.htop-row-open:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.htop-row.is-open .htop-row-top .htop-command {
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.htop-row-top {
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+}
+
+.htop-row-top .htop-command {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-size: var(--font-lg);
+  font-weight: 600;
+}
+
+.htop-figure {
+  flex: 0 0 auto;
+  min-width: 56px;
+  display: grid;
+  justify-items: end;
+}
+
+.htop-figure-value {
+  font-size: var(--font-lg);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.htop-figure-label {
+  color: var(--muted);
+  font-size: var(--font-2xs);
+}
+
+.htop-row-detail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-0-5) var(--space-3);
+  color: var(--muted);
+  font-size: var(--font-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.htop-detail {
+  display: inline-flex;
+  gap: var(--space-1);
+}
+
+.htop-detail-value {
+  color: var(--text);
+}

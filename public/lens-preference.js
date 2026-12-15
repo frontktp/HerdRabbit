@@ -3,7 +3,7 @@
 // The last one chosen is kept per pane; a pane never chosen for opens in the
 // lens Settings → Chat → "Open panes in" names, and on Auto in Chat on a
 // phone-sized or touch layout and in Terminal on a desktop.
-import { agentNamesWith, listOfNames, productNamesWith } from "./agents.js?v=1.4.70";
+import { agentNamesWith, listOfNames, productNamesWith } from "./agents.js?v=1.4.75";
 
 export const LENS_STORAGE_KEY = "herdrbridge-pane-lens";
 export const LENSES = Object.freeze(["chat", "terminal"]);
@@ -128,6 +128,14 @@ export function chatAgent(pane, agent) {
   return CHAT_AGENTS.includes(name) ? name : null;
 }
 
+// What a pane shows in the Chat lens: its agent's conversation (chatAgent),
+// for a pane running `wbs` (the snapshot's `wbs: true`, src/wbs.mjs) its
+// plans, as "wbs", and for a pane running htop (`htop: true`, src/htop.mjs)
+// htop's screen read apart, as "htop". Null when it has none of them.
+export function lensAgent(pane, agent) {
+  return chatAgent(pane, agent) ?? (pane?.wbs === true ? "wbs" : pane?.htop === true ? "htop" : null);
+}
+
 // What the disabled Chat button says, by the reason the server gave.
 const UNAVAILABLE_TEXT = {
   pane_not_found: "Chat is unavailable: this pane is gone.",
@@ -140,6 +148,10 @@ const UNAVAILABLE_TEXT = {
   linked_pc_old: "Chat needs a newer HerdRabbit on that PC: update it there.",
   transcript_missing: "Chat is unavailable: the agent's conversation file was not found.",
   opencode_busy: "OpenCode's database is busy. Trying again shortly.",
+  not_wbs: "WBS appears while wbs runs in a pane on this PC.",
+  wbs_missing: "WBS is unavailable: the wbs script was not found.",
+  wbs_failed: "WBS is unavailable: wbs could not list its plans.",
+  htop_unreadable: "htop is unavailable: the pane's screen could not be read.",
 };
 
 export function chatUnavailableText(reason) {

@@ -2,7 +2,7 @@
 
 [English](README.md) | 한국어
 
-HerdRabbit은 [Herdr](https://herdr.dev/) 세션을 폰, 태블릿, 다른 PC의 브라우저에서 열어 줍니다. 패인을 보고 입력할 수 있고, 에이전트(Claude Code, Codex, OpenCode, Kiro CLI, Antigravity CLI, Pi)를 채팅처럼 읽고 질문에 답할 수 있습니다. 에이전트가 답을 기다리거나 일을 마치면 알림을 받습니다. PWA로 설치됩니다.
+HerdRabbit은 [Herdr](https://herdr.dev/) 세션을 폰, 태블릿, 다른 PC의 브라우저에서 열어 줍니다. 패인을 보고 입력할 수 있고, 에이전트(Claude Code, Codex, OpenCode, Kiro CLI, Antigravity CLI, Pi)를 채팅처럼 읽고 질문에 답할 수 있으며, `wbs`가 도는 패인은 계획 화면([WBS](docs/guide.ko.md#wbs))으로, htop이 도는 패인은 미터와 프로세스 화면([htop](docs/guide.ko.md#htop))으로 봅니다. 에이전트가 답을 기다리거나 일을 마치면 알림을 받습니다. PWA로 설치됩니다.
 
 > [!IMPORTANT]
 > 한 사람이 자기 Herdr 세션에 접속하는 개인용 도구입니다. Tailscale로만 접속하고 공용 인터넷에 열지 마세요.

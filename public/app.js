@@ -1,27 +1,27 @@
-import { browserSessionStorage, browserStorage } from "./app/dom.js?v=1.4.70";
-import { enhanceSelects } from "./app/select-popover.js?v=1.4.70";
-import { attachSidebarSwipe } from "./app/sidebar-swipe.js?v=1.4.70";
-import { createSnapshotModel } from "./app/snapshot.js?v=1.4.70";
-import { createNotifications } from "./app/notifications.js?v=1.4.70";
-import { createSettings } from "./app/settings.js?v=1.4.70";
-import { createComposer } from "./app/composer.js?v=1.4.70";
-import { createSidebarRows } from "./app/sidebar-rows.js?v=1.4.70";
-import { createHeaderMore } from "./app/header-more.js?v=1.4.70";
-import { createAccountDialogs } from "./app/account-dialogs.js?v=1.4.70";
-import { createAiAccounts } from "./app/ai-accounts.js?v=1.4.70";
-import { createNavigation } from "./app/navigation.js?v=1.4.70";
-import { createSelection } from "./app/selection.js?v=1.4.70";
-import { createPaneViews } from "./app/pane-views.js?v=1.4.70";
-import { createTerminalStatus } from "./app/terminal-status.js?v=1.4.70";
-import { createChatPanel, inTerminal } from "./app/chat-lens.js?v=1.4.70";
-import { createKeyBar } from "./app/key-bar.js?v=1.4.70";
-import { createKeyBarEditor } from "./app/key-bar-editor.js?v=1.4.70";
-import { createProjectDialog } from "./app/project-dialog.js?v=1.4.70";
-import { createSessionDialog } from "./app/session-dialog.js?v=1.4.70";
-import { createWorktreeDialogs } from "./app/worktree-dialogs.js?v=1.4.70";
-import { createFiles } from "./app/files.js?v=1.4.70";
-import { createConnectPc } from "./app/connect-pc.js?v=1.4.70";
-import { createApiClient, paneApi } from "./api-client.js?v=1.4.70";
+import { browserSessionStorage, browserStorage } from "./app/dom.js?v=1.4.75";
+import { enhanceSelects } from "./app/select-popover.js?v=1.4.75";
+import { attachSidebarSwipe } from "./app/sidebar-swipe.js?v=1.4.75";
+import { createSnapshotModel } from "./app/snapshot.js?v=1.4.75";
+import { createNotifications } from "./app/notifications.js?v=1.4.75";
+import { createSettings } from "./app/settings.js?v=1.4.75";
+import { createComposer } from "./app/composer.js?v=1.4.75";
+import { createSidebarRows } from "./app/sidebar-rows.js?v=1.4.75";
+import { createHeaderMore } from "./app/header-more.js?v=1.4.75";
+import { createAccountDialogs } from "./app/account-dialogs.js?v=1.4.75";
+import { createAiAccounts } from "./app/ai-accounts.js?v=1.4.75";
+import { createNavigation } from "./app/navigation.js?v=1.4.75";
+import { createSelection } from "./app/selection.js?v=1.4.75";
+import { createPaneViews } from "./app/pane-views.js?v=1.4.75";
+import { createTerminalStatus } from "./app/terminal-status.js?v=1.4.75";
+import { createChatPanel, inTerminal } from "./app/chat-lens.js?v=1.4.75";
+import { createKeyBar } from "./app/key-bar.js?v=1.4.75";
+import { createKeyBarEditor } from "./app/key-bar-editor.js?v=1.4.75";
+import { createProjectDialog } from "./app/project-dialog.js?v=1.4.75";
+import { createSessionDialog } from "./app/session-dialog.js?v=1.4.75";
+import { createWorktreeDialogs } from "./app/worktree-dialogs.js?v=1.4.75";
+import { createFiles } from "./app/files.js?v=1.4.75";
+import { createConnectPc } from "./app/connect-pc.js?v=1.4.75";
+import { createApiClient, paneApi } from "./api-client.js?v=1.4.75";
 import {
   detectTouchInput,
   paneServerId,
@@ -31,65 +31,66 @@ import {
   paneShortcutTarget,
   sidebarPresentation,
   serverConnectionState,
-} from "./ui-model.js?v=1.4.70";
+} from "./ui-model.js?v=1.4.75";
 import {
   readFileServer,
   readNavigatorTab,
-} from "./browse-preference.js?v=1.4.70";
-import { terminalConnection } from "./terminal-connection.js?v=1.4.70";
-import { createAttachedTerminal } from "./xterm-terminal.js?v=1.4.70";
-import { sendMirrorInput } from "./mirror-input.js?v=1.4.70";
+} from "./browse-preference.js?v=1.4.75";
+import { terminalConnection } from "./terminal-connection.js?v=1.4.75";
+import { createAttachedTerminal } from "./xterm-terminal.js?v=1.4.75";
+import { sendMirrorInput } from "./mirror-input.js?v=1.4.75";
 import {
   adjustedChatFontSize,
-} from "./chat-font-preference.js?v=1.4.70";
-import { chatAgent } from "./lens-preference.js?v=1.4.70";
-import * as xterm from "./vendor/xterm.mjs?v=1.4.70";
+} from "./chat-font-preference.js?v=1.4.75";
+import { chatAgent } from "./lens-preference.js?v=1.4.75";
+import * as xterm from "./vendor/xterm.mjs?v=1.4.75";
 import {
   readPanePreference,
-} from "./pane-preference.js?v=1.4.70";
+} from "./pane-preference.js?v=1.4.75";
 import {
   readCollapsedGroupIds,
   readCollapsedWorkspaceIds,
   readExpandedSplitTabIds,
-} from "./workspace-preference.js?v=1.4.70";
+} from "./workspace-preference.js?v=1.4.75";
 import {
   adjustedTerminalFontSize,
   readTerminalFontSize,
+  readTerminalRenderer,
   writeTerminalFontSize,
-} from "./terminal-preference.js?v=1.4.70";
+} from "./terminal-preference.js?v=1.4.75";
 import {
   readAcknowledgedCompletions,
-} from "./completion-preference.js?v=1.4.70";
+} from "./completion-preference.js?v=1.4.75";
 import {
   looksLikePhysicalKey,
   readEnterKeyMode,
-} from "./enter-key-preference.js?v=1.4.70";
+} from "./enter-key-preference.js?v=1.4.75";
 import {
   attachSidebarDrag,
   movedTabSnapshot,
   movedWorkspaceSnapshot,
   tabMoveRequest,
   workspaceMoveRequest,
-} from "./sidebar-drag.js?v=1.4.70";
+} from "./sidebar-drag.js?v=1.4.75";
 import {
   loadViewSplits,
   tiles as viewTiles,
-} from "./view-split.js?v=1.4.70";
+} from "./view-split.js?v=1.4.75";
 import {
   readInputHistories,
-} from "./input-history-preference.js?v=1.4.70";
-import { atFilesSource } from "./composer-at-files.js?v=1.4.70";
-import { createComposerPopup } from "./composer-popup.js?v=1.4.70";
-import { slashCommandsSource } from "./composer-slash.js?v=1.4.70";
-import { createComposerDrafts, draftScreenIsSecret, draftScreenShowsPrompt } from "./composer-draft-preference.js?v=1.4.70";
+} from "./input-history-preference.js?v=1.4.75";
+import { atFilesSource } from "./composer-at-files.js?v=1.4.75";
+import { createComposerPopup } from "./composer-popup.js?v=1.4.75";
+import { slashCommandsSource } from "./composer-slash.js?v=1.4.75";
+import { createComposerDrafts, draftScreenIsSecret, draftScreenShowsPrompt } from "./composer-draft-preference.js?v=1.4.75";
 import {
   readKeyBarItems,
-} from "./key-bar-preference.js?v=1.4.70";
+} from "./key-bar-preference.js?v=1.4.75";
 import {
   clearLaunchToken,
   readLaunchToken,
   writeLaunchToken,
-} from "./launch-session.js?v=1.4.70";
+} from "./launch-session.js?v=1.4.75";
 
 let modifierPaneId = null;
 // The selected pane's agent and status, for the Chat lens's Stop button.
@@ -671,9 +672,12 @@ function setConnection(kind, text) {
   heading.setAttribute("aria-label", heading.title);
 }
 
-function setFeedback(text, isError = false) {
+// `shown`: progress (not an error) that is put on screen, not only announced.
+function setFeedback(text, isError = false, { shown = false } = {}) {
   elements.actionFeedback.textContent = text;
   elements.actionFeedback.dataset.error = String(isError);
+  if (shown) elements.actionFeedback.dataset.shown = "true";
+  else delete elements.actionFeedback.dataset.shown;
 }
 const {
   closeSettings, syncSettings, updatePanel, renderNotificationItem, syncPushSubscription,
@@ -842,6 +846,7 @@ const { showAiAccounts, resumeAiLogins } = createAiAccounts({
 const {
   renameIsOpen,
   renderNavigation,
+  flushNavigation,
   followMovedPaneState,
   moveSidebarItem,
 } = createNavigation({
@@ -863,6 +868,8 @@ const {
   adoptMutationSnapshot: (...args) => adoptMutationSnapshot(...args),
   saveComposerDraft: (...args) => saveComposerDraft(...args),
   renameViewSplits: (...args) => renameViewSplits(...args),
+  // The rows' view split marks follow these (sidebar-rows.js, pane-views.js viewSplitMark).
+  navigationExtra: () => [viewSplit.id ?? null, viewSplit.tree ?? null, viewSplit.shown === true, viewSplits.list, desktopMedia.matches],
   showServerDetails: (...args) => showServerDetails(...args),
   showAiAccounts: (...args) => showAiAccounts(...args),
   openConnectPc: (...args) => openConnectPc(...args),
@@ -882,6 +889,8 @@ const {
   splitSessionButton: (...args) => splitSessionButton(...args),
   evenOutLayout: (...args) => evenOutLayout(...args),
   separateSplitSession: (...args) => separateSplitSession(...args),
+  // The phone sidebar shut is not drawn: it is drawn as it opens.
+  sidebarShown: () => desktopMedia.matches || state.mobileSidebarOpen,
   get navigationRedrawHeld() { return navigationRedrawHeld; },
   set navigationRedrawHeld(value) { navigationRedrawHeld = value; },
   get draftPaneId() { return draftPaneId; },
@@ -996,6 +1005,7 @@ const attachedTerminal = createAttachedTerminal({
   connection: terminalStream,
   xterm,
   fontSize: state.terminalFontSize,
+  renderer: readTerminalRenderer(panePreferenceStorage),
   // A pane that cannot attach is mirrored from the polled screen instead.
   onFallback: (paneId, problem) => {
     attachTracker.failed(paneId, problem);
@@ -1314,11 +1324,15 @@ elements.navigator.addEventListener("transitionend", (event) => {
 function openMobileSidebar() {
   if (desktopMedia.matches || state.mobileSidebarOpen) return;
   state.mobileSidebarOpen = true;
+  // Drawn before it slides in: redraws were put off while it was shut.
+  flushNavigation();
   syncSidebar();
   elements.sidebarToggle.focus();
 }
 
 elements.mobileSidebarOpen.addEventListener("click", openMobileSidebar);
+// A press starts the drawing a moment before the click opens it.
+elements.mobileSidebarOpen.addEventListener("pointerdown", () => flushNavigation());
 
 elements.sidebarClose.addEventListener("click", () => {
   closeMobileSidebar({ restoreFocus: true });
@@ -1364,6 +1378,8 @@ elements.terminalPanel.addEventListener("wheel", (event) => {
 
 function activatePaneShortcut(event) {
   if (!state.authenticated || document.querySelector("dialog[open]")) return false;
+  // The rows are where the shortcut reads the panes from, shut phone sidebar or not.
+  flushNavigation();
   const paneButtons = Array.from(
     elements.workspaceList.querySelectorAll(".pane-button[data-pane-id]"),
   );
@@ -1482,6 +1498,8 @@ document.addEventListener("click", (event) => {
 
 desktopMedia.addEventListener("change", () => {
   state.mobileSidebarOpen = false;
+  // A wide screen always shows the sidebar: one put off while shut is drawn now.
+  flushNavigation();
   syncSidebar();
   // The grid is for wide screens; a phone shows one pane and its tabs. Drawn
   // here too: refreshTerminal does nothing while the page is hidden.

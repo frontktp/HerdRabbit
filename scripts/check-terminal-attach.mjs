@@ -1,4 +1,4 @@
-// Browser check of the attached terminal: xterm shows herdr's stream, typing
+// Browser check of the attached terminal, drawn with WebGL: xterm shows herdr's stream, typing
 // reaches the pty, a held pane offers "Open here", and a pane that cannot
 // attach is mirrored from its polled screen. Runs against a fake herdr.
 import assert from "node:assert/strict";
@@ -6,6 +6,7 @@ import { readFile } from "node:fs/promises";
 import { once } from "node:events";
 import { createHerdrHttpServer } from "../src/http-server.mjs";
 import { PaneAttachments } from "../src/pane-attachments.mjs";
+import { probeTerminals, terminalHolds, terminalRenderer } from "./terminal-probe.mjs";
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright");
 
 const snapshot = JSON.parse(await readFile(new URL("../test/fixtures/fake-state.template.json", import.meta.url), "utf8")).snapshot;
@@ -60,6 +61,8 @@ const { server } = createHerdrHttpServer({
 server.listen(0, "127.0.0.1");
 await once(server, "listening");
 const url = `http://127.0.0.1:${server.address().port}`;
+// WebGL on (headless Chromium's SwiftShader): the terminal draws on a canvas,
+// and what it shows is read from xterm itself (terminal-probe.mjs).
 const browser = await chromium.launch({ args: ["--no-sandbox"] });
 try {
   for (const mobile of [false, true]) {
@@ -69,10 +72,12 @@ try {
       viewport: { width: mobile ? 390 : 1280, height: 844 } });
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
+    await probeTerminals(page);
     await page.goto(`${url}/?pane=${encodeURIComponent("w1:p1")}`);
-    // xterm separates cells with no-break spaces: match the text, not the words.
-    const shows = (text) => page.waitForFunction((wanted) => document.querySelector("#terminal-xterm .xterm-rows")?.textContent.replace(/\u00a0/gu, " ").includes(wanted), text);
+    const shows = (text) => terminalHolds(page, "#terminal-xterm", text);
     await shows("ready 한글");
+    assert.equal(await terminalRenderer(page, "#terminal-xterm"), "webgl", "the terminal draws with WebGL");
+    assert.equal(await page.locator("#terminal-xterm .xterm-rows").count(), 0, "on a canvas, not in DOM rows");
     assert.equal(await page.locator("#terminal-message").isHidden(), true, "the message gives way to xterm");
     await page.locator("#terminal-xterm .xterm").click();
     await page.keyboard.type("echo hi");
@@ -120,7 +125,7 @@ try {
       if (await paneList.getAttribute("aria-expanded") === "false") await paneList.click();
     }
     await page.locator('.pane-button[data-pane-id="w1:p2"]').click();
-    await page.waitForFunction(() => document.querySelector("#terminal-xterm .xterm-rows")?.textContent.includes("ready"));
+    await shows("ready");
     await page.waitForTimeout(100);
     assert.equal(ptys.at(-1).options.args.at(-1), "term_w1:p2");
 
@@ -144,6 +149,7 @@ try {
     await page.evaluate(() => { history.replaceState(null, "", "?pane=w2%3Ap1"); });
     await page.reload();
     await shows("screen text view");
+    assert.equal(await terminalRenderer(page, "#terminal-xterm"), "webgl", "a mirror draws with WebGL too");
     assert.equal(await page.locator("#terminal-message").isHidden(), true);
     const before = ptys.length;
     await page.locator("#terminal-xterm .xterm").click();

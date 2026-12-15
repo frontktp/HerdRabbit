@@ -1,5 +1,5 @@
-import { createElement, createIcon, workspaceActionButton } from "./dom.js?v=1.4.70";
-import { idOf } from "./snapshot.js?v=1.4.70";
+import { createElement, createIcon, workspaceActionButton } from "./dom.js?v=1.4.75";
+import { idOf } from "./snapshot.js?v=1.4.75";
 import {
   agentStatus,
   agentStatusIcon,
@@ -14,16 +14,16 @@ import {
   paneServerId,
   paneRowLine,
   paneSubtitle,
-} from "../ui-model.js?v=1.4.70";
-import { createPaneGrid } from "../pane-grid.js?v=1.4.70";
-import { attachPaneSwipe, renderPaneTabs } from "./pane-tabs.js?v=1.4.70";
-import * as xterm from "../vendor/xterm.mjs?v=1.4.70";
-import { writePanePreference } from "../pane-preference.js?v=1.4.70";
-import { writeExpandedSplitTabIds } from "../workspace-preference.js?v=1.4.70";
-import { readGridFit, readGridFont, writeGridFont } from "../terminal-preference.js?v=1.4.70";
-import { laysOutPanes, followMovedPane } from "../sidebar-drag.js?v=1.4.70";
-import { createTilePicker } from "./tile-picker.js?v=1.4.70";
-import { chatAgent } from "../lens-preference.js?v=1.4.70";
+} from "../ui-model.js?v=1.4.75";
+import { createPaneGrid } from "../pane-grid.js?v=1.4.75";
+import { attachPaneSwipe, renderPaneTabs } from "./pane-tabs.js?v=1.4.75";
+import * as xterm from "../vendor/xterm.mjs?v=1.4.75";
+import { writePanePreference } from "../pane-preference.js?v=1.4.75";
+import { writeExpandedSplitTabIds } from "../workspace-preference.js?v=1.4.75";
+import { readGridFit, readGridFont, readTerminalRenderer, writeGridFont } from "../terminal-preference.js?v=1.4.75";
+import { laysOutPanes, followMovedPane } from "../sidebar-drag.js?v=1.4.75";
+import { createTilePicker } from "./tile-picker.js?v=1.4.75";
+import { lensAgent } from "../lens-preference.js?v=1.4.75";
 import {
   MAX_SPLITS,
   MAX_TILES,
@@ -53,7 +53,7 @@ import {
   tiles as viewTiles,
   writeOpenSplit,
   writeViewSplits,
-} from "../view-split.js?v=1.4.70";
+} from "../view-split.js?v=1.4.75";
 
 // Split tabs and this browser's view splits: the Herdr grid on a wide
 // screen, the pane tabs on a phone, the view split's tiles, a session dropped
@@ -121,9 +121,9 @@ export function createPaneViews(deps) {
   // no cells to show a chat in.
   function cellLensFields(paneId, pane, agent, { withChat = true } = {}) {
     if (!withChat || !deps.chatLens) return {};
-    const reads = pane ? chatAgent(pane, agent) : null;
-    const { lens, chatAvailable, chatTitle } = deps.chatLens.cellState(paneId, reads);
-    return { lens, chatAvailable, chatTitle, chatAgent: reads };
+    const reads = pane ? lensAgent(pane, agent) : null;
+    const { lens, chatAvailable, chatTitle, view } = deps.chatLens.cellState(paneId, reads);
+    return { lens, chatAvailable, chatTitle, chatAgent: reads, lensView: view };
   }
 
   // What a cell or a map box says of each pane of `tabId`: its header names
@@ -133,11 +133,14 @@ export function createPaneViews(deps) {
       const paneId = idOf(pane, "pane_id", "id");
       const agent = agentForPane(paneId);
       const status = visibleStatusForPane(paneId, agent, pane);
+      // a pane running wbs or htop is named for what its lens shows (public/wbs/, public/htop/)
+      const view = lensAgent(pane, agent);
+      const named = view === "wbs" ? "WBS" : view === "htop" ? "htop" : null;
       return {
         paneId,
-        label: paneDisplayTitle("", pane, "Terminal", agent),
+        label: named ?? paneDisplayTitle("", pane, "Terminal", agent),
         context: displayRecordLabel(selectedRecordsFor(paneId).workspace, "Workspace"),
-        kind: paneAgentKind(pane, agent),
+        kind: named ? view : paneAgentKind(pane, agent),
         status,
         statusIcon: agentStatusIcon(status),
         statusText: agentStatusLabel(status),
@@ -219,6 +222,7 @@ export function createPaneViews(deps) {
     canRearrange: () => !state.mutationBusy,
     onAuthenticationRequired: () => showLogin(),
     terminalOptions: {
+      renderer: readTerminalRenderer(panePreferenceStorage),
       // A pinch on a cell that sizes its pane sets the terminal font, as on a pane alone.
       onFontSizeChange: applyTerminalFontSize,
       isLinkablePath: isLinkableTerminalPath,
@@ -253,6 +257,7 @@ export function createPaneViews(deps) {
     onChatPress: () => focusComposer(),
     onAuthenticationRequired: () => showLogin(),
     terminalOptions: {
+      renderer: readTerminalRenderer(panePreferenceStorage),
       isLinkablePath: isLinkableTerminalPath,
       onPath: openTerminalPath,
       onCopy: (ok) => setFeedback(ok ? "Copied." : "Could not copy. Copying needs a secure connection (HTTPS).", !ok),
@@ -818,6 +823,17 @@ export function createPaneViews(deps) {
   // none are shown), which a swipe across the stage goes through.
   let paneTabsKey = "";
   let paneTabIds = null;
+  // The strip the find bar's clearance was measured under (null: no tabs).
+  let clearanceMeasuredFor = null;
+  // A strip that changes height (the window resized, the font size changed)
+  // moves the find bar with it, from the size the observer reports.
+  if (typeof ResizeObserver === "function" && elements.paneTabs) {
+    new ResizeObserver(([entry]) => {
+      const height = entry?.borderBoxSize?.[0]?.blockSize ?? entry?.contentRect.height ?? 0;
+      if (elements.paneTabs.hidden || !height) return;
+      elements.terminalStage.style.setProperty("--pane-tabs-clearance", `${height + 8}px`);
+    }).observe(elements.paneTabs);
+  }
   attachPaneSwipe(elements.terminalStage, {
     paneIds: () => paneTabIds,
     selectedPaneId: () => state.selectedPaneId,
@@ -858,7 +874,14 @@ export function createPaneViews(deps) {
       paneTabIds = null;
     }
     // The find bar lies over the terminal's top corner: below the tabs, not on them.
-    elements.terminalStage.style.setProperty("--pane-tabs-clearance", showTabs ? `${elements.paneTabs.offsetHeight + 8}px` : "0px");
+    // Measured (a forced layout) only when the tabs come, go or are built anew.
+    const clearanceFor = showTabs ? elements.paneTabs.firstChild : null;
+    if (clearanceFor !== clearanceMeasuredFor) {
+      const height = showTabs ? elements.paneTabs.offsetHeight : 0;
+      // A stage not laid out yet (hidden) measures 0: measured again next time.
+      clearanceMeasuredFor = showTabs && height === 0 ? null : clearanceFor;
+      elements.terminalStage.style.setProperty("--pane-tabs-clearance", showTabs ? `${height + 8}px` : "0px");
+    }
     elements.gridBack.hidden = !(splitTabId && desktopMedia.matches && !gridTab);
     const viewOnScreen = tilesShown || tileTabs;
     elements.viewBack.hidden = !(viewSplit.tree && !viewOnScreen);

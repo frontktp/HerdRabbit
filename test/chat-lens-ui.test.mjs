@@ -59,7 +59,7 @@ test("switching lenses only hides one: the terminal stays attached and xterm fit
 });
 
 test("the page wires the lens: selection, sending, Mod+J, and reads through the conversation client", () => {
-  assert.match(app, /chatLens\.select\(paneId, \{ agent: chatAgent\(pane, agent\), status: agentStatus\(agent, pane\) \}\);/u);
+  assert.match(app, /chatLens\.select\(paneId, \{ agent: lensAgent\(pane, agent\), status: agentStatus\(agent, pane\) \}\);/u);
   // shown on its way and followed to the end at once; taken back if the send fails
   assert.match(app, /chatLens\.sent\(paneId, null\);\s*let pending = null;\s*try \{/u);
   assert.match(app, /catch \(error\) \{\s*chatLens\.unsent\(paneId, pending\);/u);
@@ -129,7 +129,7 @@ test("the lens buttons are icons, with their words beside them on wide windows a
 
 test("the composer sends at once whatever the agent is doing: no queue, no send menu", () => {
   const handler = app.match(/^( *)elements\.inputForm\.addEventListener\("submit"[\s\S]*?\n\1\}\);/mu)?.[0] ?? "";
-  assert.match(handler, /await sendText\(text, paneId\)/u);
+  assert.match(handler, /await sendText\(text, paneId, \{ again \}\)/u);
   assert.match(handler, /await sendKeys\(\["enter"\], paneId\)/u);
   assert.doesNotMatch(handler, /agentStatus|selectedAgentStatus|queue/iu, "the agent's state does not change what Send does");
   assert.doesNotMatch(app, /\/pending`|\/pending\/|send-menu|composerQueues|Queue for next turn/u);

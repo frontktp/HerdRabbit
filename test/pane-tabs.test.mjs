@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { EDGE_SWIPE_ZONE, attachPaneSwipe, decidePaneSwipe, paneTabOrder, swipeTarget } from "../public/app/pane-tabs.js";
+import { EDGE_SWIPE_ZONE, attachPaneSwipe, decidePaneSwipe, paneTabOrder, paneTabsFit, swipeTarget } from "../public/app/pane-tabs.js";
 
 const panes = (...ids) => ids.map((paneId) => ({ paneId }));
 const rect = (x, y, width, height) => ({ x, y, width, height });
@@ -73,4 +73,24 @@ test("a pane swipe that starts in the left-edge zone is left to the sidebar", ()
   assert.deepEqual(swipeAcross(EDGE_SWIPE_ZONE + 1, 300, "b"), ["a"]);
   assert.deepEqual(swipeAcross(EDGE_SWIPE_ZONE, 300, "b"), []);
   assert.deepEqual(swipeAcross(5, 300, "b"), []);
+});
+
+test("tabs are updated in place only for the same panes, marks, names and chosen pane", () => {
+  const drawn = { selectedPaneId: "a", panes: [{ paneId: "a", kind: "claude", label: "A" }, { paneId: "b", kind: "codex", label: "B" }] };
+  const same = () => structuredClone(drawn);
+  assert.equal(paneTabsFit(drawn, same()), true);
+  assert.equal(paneTabsFit(null, same()), false);
+  const other = [
+    (next) => { next.selectedPaneId = "b"; },
+    (next) => { next.panes.reverse(); },
+    (next) => { next.panes.pop(); },
+    (next) => { next.panes.push({ paneId: "c", kind: "claude", label: "C" }); },
+    (next) => { next.panes[1].kind = "claude"; },
+    (next) => { next.panes[0].label = "Renamed"; },
+  ];
+  for (const change of other) {
+    const next = same();
+    change(next);
+    assert.equal(paneTabsFit(drawn, next), false);
+  }
 });

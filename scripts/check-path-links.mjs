@@ -92,7 +92,10 @@ await once(server, "listening");
 const url = `http://127.0.0.1:${server.address().port}`;
 const shots = process.env.PATHLINK_SCREENSHOTS;
 if (shots) await mkdir(shots, { recursive: true });
-const browser = await chromium.launch({ args: ["--no-sandbox"] });
+// --disable-webgl: the terminal draws with the DOM renderer, whose rows this
+// check reads as text (WebGL draws them on a canvas; check-terminal-webgl.mjs
+// covers that renderer).
+const browser = await chromium.launch({ args: ["--no-sandbox", "--disable-webgl"] });
 try {
   for (const mobile of [false, true]) {
     const context = await browser.newContext({

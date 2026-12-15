@@ -279,3 +279,174 @@ test("a held socket opens with nothing attached or watched, so input can still b
   assert.equal(sockets.length, 2, "and is held again once resumed");
   connection.pause();
 });
+
+// A socket over a link that died without closing: close() does nothing the page hears.
+function deadLinkSockets() {
+  const sockets = [];
+  class Socket {
+    static OPEN = 1;
+    readyState = 0;
+    bufferedAmount = 0;
+    sent = [];
+    dead = false;
+    constructor() { sockets.push(this); }
+    send(message) { this.sent.push(JSON.parse(message)); }
+    open() { this.readyState = 1; this.onopen(); }
+    receive(message) { this.onmessage?.({ data: JSON.stringify(message) }); }
+    close() { if (this.dead) return; this.readyState = 3; this.onclose?.({ code: 1006 }); }
+  }
+  return { sockets, Socket };
+}
+const settle = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const readyUp = (socket, ready = { type: "ready", ping: true }) => { socket.open(); socket.receive(ready); };
+
+test("no acknowledgement in time gives the socket up at once and opens a new one, without waiting for its close", async () => {
+  const { sockets, Socket } = deadLinkSockets();
+  const disconnects = [];
+  const connection = terminalConnection({ WebSocketImpl: Socket, url: "ws://x", credentials: () => ({}), onOutput() {},
+    onDisconnect: (error) => disconnects.push(error.message), onAuthenticationRequired() {}, ackTimeoutMs: 30 });
+  const states = [];
+  connection.onConnectionState((state) => states.push(state));
+  connection.hold();
+  readyUp(sockets[0]);
+  sockets[0].dead = true;
+  await assert.rejects(connection.send({ paneId: "w1:p1", text: "hello", submit: true }), /not confirmed/);
+  assert.equal(sockets.length, 2, "a new socket at once");
+  assert.equal(sockets[0].onmessage, null, "the old one is not heard from again");
+  assert.deepEqual([states.at(-1).state, states.at(-1).failed], ["connecting", true], "said as a lost connection");
+  assert.equal(disconnects.length, 1);
+  connection.pause();
+});
+
+test("a page hidden on a dead link connects again at once when it is back", async () => {
+  const { sockets, Socket } = deadLinkSockets();
+  const connection = terminalConnection({ WebSocketImpl: Socket, url: "ws://x", credentials: () => ({}), onOutput() {},
+    onDisconnect() {}, onAuthenticationRequired() {} });
+  const states = [];
+  connection.onConnectionState((state) => states.push(state));
+  connection.hold();
+  readyUp(sockets[0]);
+  sockets[0].dead = true;
+  connection.pause();
+  assert.equal(states.at(-1).state, "paused");
+  connection.resume();
+  assert.equal(sockets.length, 2, "not held back by the old socket's close that never comes");
+  assert.equal(states.at(-1).state, "connecting");
+  connection.pause();
+});
+
+test("a socket that stops answering pings is replaced; one that answers is kept", async () => {
+  const { sockets, Socket } = deadLinkSockets();
+  const connection = terminalConnection({ WebSocketImpl: Socket, url: "ws://x", credentials: () => ({}), onOutput() {},
+    onDisconnect() {}, onAuthenticationRequired() {}, pingIntervalMs: 20, pongTimeoutMs: 40 });
+  connection.hold();
+  readyUp(sockets[0]);
+  // answered for a while
+  const pings = () => sockets[0].sent.filter((message) => message.type === "ping");
+  for (let round = 1; round <= 3; round += 1) {
+    while (pings().length < round) await settle(2);
+    sockets[0].receive({ type: "pong", id: pings().at(-1).id });
+  }
+  assert.equal(sockets.length, 1);
+  sockets[0].dead = true;
+  await settle(100);
+  assert.equal(sockets.length, 2, "no pong: a new socket");
+  connection.pause();
+});
+
+test("a server that does not say it answers pings is never asked", async () => {
+  const { sockets, Socket } = deadLinkSockets();
+  const connection = terminalConnection({ WebSocketImpl: Socket, url: "ws://x", credentials: () => ({}), onOutput() {},
+    onDisconnect() {}, onAuthenticationRequired() {}, pingIntervalMs: 10, pongTimeoutMs: 10 });
+  connection.hold();
+  readyUp(sockets[0], { type: "ready" });
+  await settle(50);
+  assert.equal(sockets[0].sent.some((message) => message.type === "ping"), false);
+  assert.equal(sockets.length, 1);
+  connection.pause();
+});
+
+test("back from the background, an open socket is asked at once and replaced when it does not answer", async () => {
+  const { sockets, Socket } = deadLinkSockets();
+  const connection = terminalConnection({ WebSocketImpl: Socket, url: "ws://x", credentials: () => ({}), onOutput() {},
+    onDisconnect() {}, onAuthenticationRequired() {}, pingIntervalMs: 60_000, resumePongTimeoutMs: 20 });
+  connection.hold();
+  readyUp(sockets[0]);
+  // resumed without a pause in between (a page shown again before it was hidden long)
+  connection.resume();
+  assert.equal(sockets[0].sent.at(-1).type, "ping");
+  sockets[0].dead = true;
+  await settle(40);
+  assert.equal(sockets.length, 2);
+  connection.pause();
+});
+
+test("a message sent while the socket reconnects waits for it, and fails if it does not come back in time", async () => {
+  const { sockets, Socket } = deadLinkSockets();
+  const connection = terminalConnection({ WebSocketImpl: Socket, url: "ws://x", credentials: () => ({}), onOutput() {},
+    onDisconnect() {}, onAuthenticationRequired() {}, sendQueueMs: 60 });
+  connection.hold();
+  const sent = connection.send({ paneId: "w1:p1", text: "early", submit: true });
+  await settle(10);
+  readyUp(sockets[0]);
+  const input = sockets[0].sent.find((message) => message.type === "input");
+  assert.equal(input.text, "early", "sent once the socket is ready");
+  sockets[0].receive({ type: "ack", id: input.id });
+  await sent;
+
+  sockets[0].close();
+  const late = connection.send({ paneId: "w1:p1", text: "late", submit: true });
+  assert.equal(sockets.length, 2, "a socket is opened for it at once, not after the backoff");
+  await assert.rejects(late, /reconnecting/);
+  readyUp(sockets[1]);
+  assert.equal(sockets[1].sent.some((message) => message.type === "input"), false, "one that gave up is not sent late");
+  connection.pause();
+});
+
+test("a retry of a message that was not confirmed keeps its key; a new send of the same words gets its own", async () => {
+  const { sockets, Socket } = deadLinkSockets();
+  const connection = terminalConnection({ WebSocketImpl: Socket, url: "ws://x", credentials: () => ({}), onOutput() {},
+    onDisconnect() {}, onAuthenticationRequired() {}, ackTimeoutMs: 20 });
+  connection.hold();
+  readyUp(sockets[0]);
+  sockets[0].dead = true;
+  await assert.rejects(connection.send({ paneId: "w1:p1", text: "deploy", submit: true }));
+  const first = sockets[0].sent.find((message) => message.type === "input");
+  assert.match(first.key, /^[0-9a-f]{32}$/u, "a random key");
+  readyUp(sockets[1]);
+  const inputs = () => sockets[1].sent.filter((message) => message.type === "input");
+  const fresh = connection.send({ paneId: "w1:p1", text: "deploy", submit: true });
+  assert.notEqual(inputs().at(-1).key, first.key, "sent anew (typed again on purpose): a new message");
+  sockets[1].receive({ type: "ack", id: inputs().at(-1).id });
+  await fresh;
+  const again = connection.send({ paneId: "w1:p1", text: "deploy", submit: true }, { again: true });
+  assert.equal(inputs().at(-1).key, first.key, "a retry: the same key, so the server types it once");
+  sockets[1].receive({ type: "ack", id: inputs().at(-1).id });
+  await again;
+  const after = connection.send({ paneId: "w1:p1", text: "deploy", submit: true }, { again: true });
+  assert.notEqual(inputs().at(-1).key, first.key, "once confirmed, it is not known again");
+  sockets[1].receive({ type: "ack", id: inputs().at(-1).id });
+  await after;
+  const keys = connection.send({ paneId: "w1:p1", keys: ["esc"] });
+  assert.equal(sockets[1].sent.at(-1).key, undefined, "keys carry no key");
+  sockets[1].receive({ type: "ack", id: sockets[1].sent.at(-1).id });
+  await keys;
+  connection.pause();
+});
+
+test("an unconfirmed message's key is kept only for a while", async () => {
+  let clock = 0;
+  const { sockets, Socket } = deadLinkSockets();
+  const connection = terminalConnection({ WebSocketImpl: Socket, url: "ws://x", credentials: () => ({}), onOutput() {},
+    onDisconnect() {}, onAuthenticationRequired() {}, ackTimeoutMs: 20, unconfirmedKeepMs: 1_000, now: () => clock });
+  connection.hold();
+  readyUp(sockets[0]);
+  sockets[0].dead = true;
+  await assert.rejects(connection.send({ paneId: "w1:p1", text: "deploy", submit: true }));
+  const first = sockets[0].sent.find((message) => message.type === "input");
+  readyUp(sockets[1]);
+  clock = 1_001;
+  void connection.send({ paneId: "w1:p1", text: "deploy", submit: true }, { again: true }).catch(() => {});
+  assert.notEqual(sockets[1].sent.filter((message) => message.type === "input").at(-1).key, first.key);
+  connection.pause();
+});

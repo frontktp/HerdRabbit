@@ -197,7 +197,10 @@ async function details(page, name) {
   return rows;
 }
 
-const browser = await chromium.launch({ args: ["--no-sandbox"] });
+// --disable-webgl: the terminal draws with the DOM renderer, whose rows this
+// check reads as text (WebGL draws them on a canvas; check-terminal-webgl.mjs
+// covers that renderer).
+const browser = await chromium.launch({ args: ["--no-sandbox", "--disable-webgl"] });
 try {
   const page = await browser.newPage({ serviceWorkers: "block", viewport: { width: 1280, height: 860 } });
   const errors = [];

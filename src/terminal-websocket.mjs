@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { WebSocketServer } from "ws";
 
 const MAX_PENDING_ATTACHES = 4;
@@ -11,12 +12,57 @@ const MAX_ATTACHED_PANES = 4;
 // ("busy") and the page reads on its own now and then instead.
 export const MAX_WATCHED_CONVERSATIONS = 8;
 export const MAX_WATCHED_PROMPTS = 8;
+// Messages delivered (or on their way) by the key the page gave them, so one
+// the page sends again after its acknowledgement did not come is typed once.
+// A key counts only with the same sign-in, pane and words: any other message
+// under it is a message of its own. Kept for a while and up to a number,
+// whichever ends first, on their way or not.
+export const DELIVERED_KEEP_MS = 5 * 60_000;
+export const MAX_DELIVERED_KEYS = 1000;
+
+// Messages by identity (sign-in, key, pane and words), each
+// { identity, done, settled, secret, at, waiting: [(delivered, secret) => void] },
+// shared by every socket: the message sent again comes on a new one. In the
+// order they were sent, so the oldest go first once past keepMs or maxKeys,
+// on their way or not; one still on its way keeps its waiters, who hear of it
+// through the entry.
+export function deliveredLedger({ keepMs = DELIVERED_KEEP_MS, maxKeys = MAX_DELIVERED_KEYS, now = () => Date.now() } = {}) {
+  const entries = new Map();
+  const forget = () => {
+    const oldest = now() - keepMs;
+    for (const [identity, entry] of entries) {
+      if (entries.size <= maxKeys && entry.at >= oldest) break;
+      entries.delete(identity);
+    }
+  };
+  return {
+    get size() { forget(); return entries.size; },
+    get(identity) { forget(); return entries.get(identity) ?? null; },
+    remember(identity) {
+      const entry = { identity, done: false, settled: false, secret: false, at: now(), waiting: [] };
+      entries.delete(identity);
+      entries.set(identity, entry);
+      forget();
+      return entry;
+    },
+    // Once per entry: done, or failed (and forgotten, so a copy is typed).
+    settle(entry, ok, secret) {
+      if (!entry || entry.settled) return;
+      entry.settled = true;
+      if (ok) Object.assign(entry, { done: true, secret });
+      else if (entries.get(entry.identity) === entry) entries.delete(entry.identity);
+      for (const waiter of entry.waiting.splice(0)) waiter(ok, secret);
+    },
+  };
+}
 
 // Authentication stays with the HTTP server. No launch token is put in a URL.
 export function attachTerminalWebSocket({ server, authorizeUpgrade, authorizeMessage,
   sendInput, watchOutput, watchStatuses, attachments = null, onRequest = () => {}, onSessionsEnded = () => () => {},
-  watchConversation = null, watchPrompt = null }) {
+  watchConversation = null, watchPrompt = null,
+  sessionOf = request => request.headers.cookie ?? "" }) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024, perMessageDeflate: false });
+  const delivered = deliveredLedger();
   // An ended sign-in closes its sockets now, not at their next heartbeat.
   const rechecks = new Set();
   const stopListening = onSessionsEnded(() => { for (const recheck of rechecks) recheck(); });
@@ -31,6 +77,8 @@ export function attachTerminalWebSocket({ server, authorizeUpgrade, authorizeMes
   });
   wss.on("connection", (ws, request) => {
     let credentials = null;
+    // The sign-in this socket speaks for, as a digest: a key is known again only under it.
+    let owner = null;
     let stopWatch = null;
     let stopStatuses = null;
     let statusGeneration = 0;
@@ -85,9 +133,13 @@ export function attachTerminalWebSocket({ server, authorizeUpgrade, authorizeMes
           try {
             const result = await sendInput(item.message);
             const secret = result?.secret === true;
+            // Done even if this socket closed meanwhile: a copy sent on another
+            // is acknowledged, not typed again.
+            for (const entry of item.entries) delivered.settle(entry, true, secret);
             if (item.message.submit === true && !secret) onRequest(item.message.paneId, item.message.text);
             for (const id of item.ids) send({ type: "ack", id, ...(secret ? { secret } : {}) });
           } catch (error) {
+            for (const entry of item.entries) delivered.settle(entry, false, false);
             stopped = true;
             send({ type: "error", id: item.ids[0], message: error.message });
             ws.close(1011, "Input stopped; delivery may be uncertain");
@@ -95,7 +147,11 @@ export function attachTerminalWebSocket({ server, authorizeUpgrade, authorizeMes
         }
       } finally {
         writing = false;
-        if (stopped) { writes.length = 0; pending = 0; }
+        if (stopped) {
+          // Never written: a copy sent again on another socket is typed.
+          for (const item of writes.splice(0)) for (const entry of item.entries) delivered.settle(entry, false, false);
+          pending = 0;
+        }
       }
     }
     const recheck = () => { if (credentials && !stopped) valid(); };
@@ -133,11 +189,19 @@ export function attachTerminalWebSocket({ server, authorizeUpgrade, authorizeMes
           if (message.type !== "auth") throw new Error("Authentication required");
           credentials = message;
           if (!valid()) return;
+          owner = createHash("sha256").update(sessionOf(request, credentials)).digest("base64url");
           clearTimeout(authTimeout);
-          send({ type: "ready" });
+          // `ping`: this server answers { type: "ping" } with a pong.
+          send({ type: "ready", ping: true });
           return;
         }
         if (!valid()) return;
+        // The page asking whether the link still carries anything.
+        if (message.type === "ping") {
+          if (!Number.isSafeInteger(message.id)) throw new Error("Invalid ping");
+          send({ type: "pong", id: message.id });
+          return;
+        }
         if (message.type === "watch-statuses") {
           if (!Array.isArray(message.paneIds) || message.paneIds.length > 512 ||
               message.paneIds.some(id => typeof id !== "string" || !id || id.length > 512)) throw new Error("Invalid status subscription");
@@ -286,23 +350,54 @@ export function attachTerminalWebSocket({ server, authorizeUpgrade, authorizeMes
         if (message.type !== "input" || !Number.isSafeInteger(message.id) || message.id <= sequence ||
             typeof message.paneId !== "string" || message.paneId.length > 512 ||
             (typeof message.text !== "string" && !Array.isArray(message.keys)) ||
-            (message.text !== undefined && message.keys !== undefined) || ++pending > 128) throw new Error("Invalid terminal input");
+            (message.text !== undefined && message.keys !== undefined) ||
+            (message.key !== undefined && (typeof message.key !== "string" || !message.key || message.key.length > 128)) ||
+            ++pending > 128) throw new Error("Invalid terminal input");
         sequence = message.id;
-        const last = writes.at(-1);
-        if (last && rawText(last.message) && rawText(message) &&
-            last.message.paneId === message.paneId &&
-            last.message.text.length + message.text.length <= 8000) {
-          last.message.text += message.text;
-          last.ids.push(message.id);
-        } else {
-          writes.push({ message, ids: [message.id] });
+        const key = message.key;
+        delete message.key;
+        const identity = key === undefined ? null : createHash("sha256").update(JSON.stringify([
+          owner, key, message.paneId, message.text ?? null, message.keys ?? null, message.submit === true, message.stop === true,
+        ])).digest("base64url");
+        // Sent before under this key: acknowledged once that delivery is done,
+        // and typed only if that one failed.
+        const earlier = identity === null ? null : delivered.get(identity);
+        if (earlier) {
+          const acknowledge = (ok, secret) => {
+            if (!ok) {
+              // That delivery failed: this copy is typed, once (another copy may have taken it up first).
+              const again = delivered.get(identity);
+              if (again) { if (again.done) acknowledge(true, again.secret); else again.waiting.push(acknowledge); return; }
+              queueWrite(message, delivered.remember(identity));
+              return;
+            }
+            pending -= 1;
+            send({ type: "ack", id: message.id, ...(secret ? { secret } : {}) });
+          };
+          if (earlier.done) acknowledge(true, earlier.secret);
+          else earlier.waiting.push(acknowledge);
+          return;
         }
-        void drainWrites();
+        queueWrite(message, identity === null ? null : delivered.remember(identity));
       } catch {
         stopped = true;
         ws.close(1008, "Invalid terminal request");
       }
     });
+    function queueWrite(message, entry) {
+      if (stopped) { delivered.settle(entry, false, false); return; }
+      const last = writes.at(-1);
+      if (last && rawText(last.message) && rawText(message) &&
+          last.message.paneId === message.paneId &&
+          last.message.text.length + message.text.length <= 8000) {
+        last.message.text += message.text;
+        last.ids.push(message.id);
+        if (entry) last.entries.push(entry);
+      } else {
+        writes.push({ message, ids: [message.id], entries: entry ? [entry] : [] });
+      }
+      void drainWrites();
+    }
   });
   // Upgraded sockets are not closed by HTTP closeAllConnections().
   const close = server.close.bind(server);

@@ -11,15 +11,15 @@ import {
   paneServerId,
   reconcileLiveStatus,
   seenCompletions,
-} from "../ui-model.js?v=1.4.70";
-import { chatAgent } from "../lens-preference.js?v=1.4.70";
-import { previewFor } from "../file-preview.js?v=1.4.70";
+} from "../ui-model.js?v=1.4.75";
+import { chatAgent, lensAgent } from "../lens-preference.js?v=1.4.75";
+import { previewFor } from "../file-preview.js?v=1.4.75";
 import {
   foldersOf, isAbsolutePath, isFileName, isFolderPath, joinPath, lastName, pathCandidates, splitPath, trimTrailingSlashes,
-} from "../path-links.js?v=1.4.70";
-import { writePanePreference } from "../pane-preference.js?v=1.4.70";
-import { createElement } from "./dom.js?v=1.4.70";
-import { idOf } from "./snapshot.js?v=1.4.70";
+} from "../path-links.js?v=1.4.75";
+import { writePanePreference } from "../pane-preference.js?v=1.4.75";
+import { createElement } from "./dom.js?v=1.4.75";
+import { idOf } from "./snapshot.js?v=1.4.75";
 
 // The selected pane: its heading, the file names in its terminal that open as
 // links, choosing which pane to show after a snapshot, the live agent statuses,
@@ -61,7 +61,7 @@ export function createSelection(deps) {
     const paneId = idOf(pane, "pane_id", "id");
     const agent = agentForPane(paneId);
     deps.stopTarget = { paneId, agent: chatAgent(pane, agent), status: agentStatus(agent, pane) };
-    deps.chatLens.select(paneId, { agent: chatAgent(pane, agent), status: agentStatus(agent, pane) });
+    deps.chatLens.select(paneId, { agent: lensAgent(pane, agent), status: agentStatus(agent, pane) });
     deps.promptDock?.select(paneId, { agent: chatAgent(pane, agent), status: agentStatus(agent, pane) });
     syncSendButton();
     const workspaceLabel = displayRecordLabel(workspace, "Workspace");
@@ -293,7 +293,7 @@ export function createSelection(deps) {
     applyLiveStatus(event);
     pruneAcknowledgedCompletions();
     if (state.selectedPaneId) acknowledgePaneCompletion(state.selectedPaneId);
-    if (!renameIsOpen()) renderNavigation();
+    if (!renameIsOpen()) renderNavigation({ ifChanged: true });
     const selected = selectedRecords();
     renderPaneHeading(selected.pane, selected.tab, selected.workspace);
   }
@@ -332,7 +332,7 @@ export function createSelection(deps) {
       choosePane();
       pruneAcknowledgedCompletions();
       if (state.selectedPaneId) acknowledgePaneCompletion(state.selectedPaneId);
-      if (!renameIsOpen()) renderNavigation();
+      if (!renameIsOpen()) renderNavigation({ ifChanged: true });
       const selected = selectedRecords();
       renderPaneHeading(selected.pane, selected.tab, selected.workspace);
       const gridBefore = deps.shownPaneView;
@@ -438,9 +438,10 @@ export function createSelection(deps) {
     void refreshTerminal();
   }
 
-  async function sendText(text, paneId = state.selectedPaneId) {
+  // `again`: the same message sent again after it was not confirmed (see key-bar.js).
+  async function sendText(text, paneId = state.selectedPaneId, { again = false } = {}) {
     if (!paneId) throw new Error("Select a pane first.");
-    return deps.terminalStream.send({ paneId, text, submit: true });
+    return deps.terminalStream.send({ paneId, text, submit: true }, { again });
   }
 
   async function sendKeys(keys, paneId = state.selectedPaneId, { stop = false } = {}) {
